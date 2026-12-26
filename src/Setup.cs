@@ -27,6 +27,7 @@ namespace Winjoshzeld {
             using(var guard=new Mutex(true,@"Local\"+App.id+".Setup",out first)){
                 if(!first)throw new Exception("A instalação já está aberta.");
                 Machine.Check();
+                if(!(args.Length==1&&args[0]=="--remove"))Signature.Verify(Prefs.Exe);
                 Integration.Executable=Machine.Target;
                 if(Machine.Installed)Prefs.Read();
                 var app=new Application();
@@ -35,10 +36,11 @@ namespace Winjoshzeld {
             }
         }catch(Exception ex){MessageBox.Show(ex.Message,"Winjoshzeld",MessageBoxButton.OK,MessageBoxImage.Warning);return 1;}
     }
-    bool remove,update,visuals,folders,startup,done,busy;
+    bool remove,update,visuals,folders,startup,done,busy,review,accepted,authorized,trust;
     StackPanel options;
     SetupWindow(bool uninstall){
         remove=uninstall;update=Machine.Installed;
+        trust=update&&Signature.Managed;
         visuals=!update||Machine.Visuals;folders=!update||Integration.Folders;startup=Integration.Login;
         Title="Winjoshzeld   ·   "+(remove?"Desinstalação":"Instalação");
         Width=Math.Min(896,SystemParameters.WorkArea.Width-12);Height=Math.Min(684,SystemParameters.WorkArea.Height-16);
@@ -98,12 +100,12 @@ namespace Winjoshzeld {
             stack.Children.Add(eye);
             var button=UI.Button("",delegate{SelectTheme(theme);});
             themes[i]=button;
-            if(!remove&&!done){
+            if(!remove&&!done&&!review){
                 eye.Cursor=System.Windows.Input.Cursors.Hand;
                 eye.MouseLeftButtonDown+=delegate{SelectTheme(theme);UI.Press(button);};
             }
             button.Foreground=accent;button.Width=154;button.Height=38;button.Margin=new Thickness(0,10,0,0);
-            button.Padding=new Thickness(0);button.IsEnabled=!remove&&!done;
+            button.Padding=new Thickness(0);button.IsEnabled=!remove&&!done&&!review;
             var row=new StackPanel{Orientation=Orientation.Horizontal};
             marks[i]=Label("",15,accent,true);marks[i].Margin=new Thickness(0,0,8,0);row.Children.Add(marks[i]);
             row.Children.Add(Label(theme,17,accent,true));button.Content=row;
@@ -119,7 +121,7 @@ namespace Winjoshzeld {
         var word=Label("Winjoshzeld",Width<740?24:32,UI.Paint("#FFF3D5"),true);word.HorizontalAlignment=HorizontalAlignment.Center;head.Children.Add(word);
         var version=Label("WINDOWS 11    /    x64    ·    "+Machine.Version,11,UI.Paint("#F0C67A"),true);
         version.HorizontalAlignment=HorizontalAlignment.Center;version.Margin=new Thickness(0,5,0,0);head.Children.Add(version);
-        var prompt=Label(done?"◆":remove?"Desinstalação":"Escolha seu tema",14,UI.Paint("#C1E2E0"),false);
+        var prompt=Label(done?"◆":remove?"Desinstalação":review?"Revisar instalação":"Escolha seu tema",14,UI.Paint("#C1E2E0"),false);
         prompt.HorizontalAlignment=HorizontalAlignment.Center;prompt.Margin=new Thickness(0,16,0,0);head.Children.Add(prompt);
         root.Children.Add(head);
         root.Children.Add(new Border{Width=10,Height=10,Background=UI.Paint("#F7CE82"),HorizontalAlignment=HorizontalAlignment.Center,
@@ -127,9 +129,13 @@ namespace Winjoshzeld {
         var main=new DockPanel{Margin=new Thickness(34,height+18,34,18)};root.Children.Add(main);
         var footer=new DockPanel{Margin=new Thickness(0,12,0,0)};
         DockPanel.SetDock(footer,Dock.Bottom);main.Children.Add(footer);
-        var go=UI.Button(done?(remove?"Concluir":"Abrir Winjoshzeld"):(remove?"Desinstalar":update?"Atualizar":"Instalar"),Proceed);
+        var go=UI.Button(done?(remove?"Concluir":"Abrir Winjoshzeld"):(remove?"Desinstalar":!review?"Continuar":update?"Atualizar":"Instalar"),Proceed);
         go.Background=UI.Paint("#15435C");go.BorderBrush=UI.Paint("#63E4FF");go.Padding=new Thickness(34,10,34,10);go.Height=42;go.FontWeight=FontWeights.SemiBold;
         DockPanel.SetDock(go,Dock.Right);footer.Children.Add(go);
+        if(review&&!done){
+            var back=UI.Button("Voltar",delegate{review=false;accepted=authorized=false;Build();});
+            back.Margin=new Thickness(10,0,10,0);DockPanel.SetDock(back,Dock.Right);footer.Children.Add(back);
+        }
         if(!done||!remove){
             var cancel=UI.Button(done?"Fechar":"Cancelar",Close);cancel.Background=UI.Paint("#123930");cancel.IsCancel=true;cancel.HorizontalAlignment=HorizontalAlignment.Left;
             footer.Children.Add(cancel);
@@ -143,6 +149,23 @@ namespace Winjoshzeld {
                 "A instalação e os atalhos serão removidos. Suas preferências do aplicativo ficarão salvas. O Windows recuperará os valores anteriores que você não alterou desde a instalação.",15,UI.Muted));
             var note=Label(done?"Algumas alterações do Windows aparecem após sair e entrar na conta.":"Feche o Winjoshzeld antes de continuar.",14,UI.Gold);
             note.Margin=new Thickness(0,20,0,0);options.Children.Add(note);return;
+        }
+        if(review){
+            options.Children.Add(Label(Signature.Release?"Josh   ·   Assinatura própria verificada":"Desenvolvimento   ·   Sem assinatura",19,UI.Gold,true));
+            if(Signature.Release){
+                options.Children.Add(Label("Certificado SHA-256   "+Signature.Fingerprint,12,UI.Muted));
+                options.Children.Add(Label("A assinatura identifica a chave usada. O Windows pode exibir alertas. Confira a impressão digital na página da versão.",13,UI.Muted));
+            }
+            bool changes=visuals||folders||startup||update||Integration.Folders;
+            Action refresh=delegate{go.IsEnabled=accepted&&(!changes||authorized);};
+            Row("Eu aceito os termos de uso","Este é um projeto independente de fã. O app instala arquivos e um atalho nesta conta. Ao encerrar o app, a barra original volta. Ao desinstalar, o perfil é mantido.",accepted,x=>{accepted=x;refresh();});
+            if(changes)Row("Autorizo os ajustes selecionados nesta conta",
+                "Tema "+Prefs.Theme+"   ·   Visual do Windows "+(visuals?"ativo":"desligado")+"   ·   Pastas e Win + E "+(folders?"ativos":"desligados")+"   ·   Iniciar com o Windows "+(startup?"sim":"não")+".",
+                authorized,x=>{authorized=x;refresh();});
+            if(Signature.Release)Row("Confiar no certificado de Josh nesta conta (opcional)",
+                "Adiciona a chave pública a Pessoas Confiáveis do usuário. Outros arquivos assinados por essa chave podem ser reconhecidos. Não remove o SmartScreen. A desinstalação desfaz esta inclusão.",
+                trust,x=>trust=x);
+            refresh();return;
         }
         options.Children.Add(Label(update?"Suas preferências de animação, barra e navegação serão mantidas.":"Até 75 FPS  ·  Runas animadas  ·  Pastas na mesma janela",13,UI.Gold,true));
         var bar=Label(update?"Revise as integrações desta conta.":"A barra temática aparece em todos os monitores e oculta a do Windows enquanto o app está aberto. Inclui o menu do botão direito na área de trabalho.",13,UI.Muted);
@@ -164,12 +187,14 @@ namespace Winjoshzeld {
             catch(Exception e){App.Report(e.Message);}
             return;
         }
+        if(!remove&&!review){review=true;Build();return;}
+        if(!remove&&(!accepted||((visuals||folders||startup||update||Integration.Folders)&&!authorized)))return;
         bool first;
         using(var guard=new Mutex(true,@"Local\"+App.id,out first)){
             if(!first){App.Report("Use “Encerrar o app” no Winjoshzeld e tente de novo. Suas janelas não foram fechadas.");return;}
             busy=true;IsEnabled=false;
             try{
-                Machine.Change(remove,visuals,folders,startup);
+                Machine.Change(remove,visuals,folders,startup,trust);
                 done=true;Build();
             }catch(Exception e){App.Report(e.Message);}
             finally{busy=false;IsEnabled=true;}

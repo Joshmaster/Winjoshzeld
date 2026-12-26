@@ -46,10 +46,30 @@ function Assert-Exit($process){
     if(!$process.WaitForExit(18000)){throw "Process timed out $($process.Id)"}
     if($process.ExitCode -ne 0){throw "Unexpected exit $($process.Id) code [$($process.ExitCode)]"}
 }
+function Confirm-TestPage($process,$action){
+    $matchProcess=[Windows.Automation.PropertyCondition]::new($el::ProcessIdProperty,[int]$process.Id)
+    $win=$el::RootElement.FindFirst([Windows.Automation.TreeScope]::Children,$matchProcess)
+    $button=$win.FindFirst([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new($el::NameProperty,$action))
+    $items=$win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new($el::ControlTypeProperty,[Windows.Automation.ControlType]::CheckBox))
+    if($items.Count -lt 2 -or $button.Current.IsEnabled){throw 'Consent missing'}
+    foreach($box in $items){
+        if($box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne 'Off'){throw 'Consent preselected'}
+    }
+    foreach($i in 0,1){
+        if($button.Current.IsEnabled){throw 'Consent incomplete'}
+        $items[$i].GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        Start-Sleep -Milliseconds 150
+    }
+    if(!$button.Current.IsEnabled){throw 'Should allow install without certificate trust'}
+    Write-Output 'OK explicit consent'
+}
 foreach($theme in 'Sheikah','Zonai'){
     $p=Start-Process -FilePath $setup -WindowStyle Hidden -PassThru
     Invoke-TestButton $p $theme
-    if($theme -eq 'Sheikah'){Invoke-TestButton $p 'Instalar'}else{Invoke-TestButton $p 'Atualizar'}
+    Invoke-TestButton $p 'Continuar'
+    $action=if($theme -eq 'Sheikah'){'Instalar'}else{'Atualizar'}
+    Confirm-TestPage $p $action
+    Invoke-TestButton $p $action
     Invoke-TestButton $p 'Fechar'
     Assert-Exit $p
     if(!(Test-Path -LiteralPath $target) -or (Get-Content -LiteralPath $profilePath -First 1) -ne "Theme=$theme"){throw 'Wrong profile'}

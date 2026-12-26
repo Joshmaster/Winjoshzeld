@@ -14,7 +14,8 @@ using Forms=System.Windows.Forms;
 using Microsoft.Win32;
 [assembly:AssemblyTitle("Winjoshzeld")]
 [assembly:AssemblyProduct("Winjoshzeld")]
-[assembly:AssemblyVersion("1.1.0.0")]
+[assembly:AssemblyCompany("Josh")]
+[assembly:AssemblyVersion("1.2.0.0")]
 namespace Winjoshzeld {
  internal static class Prefs {
     public static readonly string Dir=Path.Combine(Machine.Local,"Winjoshzeld","App");

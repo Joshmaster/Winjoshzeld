@@ -132,7 +132,7 @@ namespace Winjoshzeld {
         }finally{Marshal.FinalReleaseComObject(link);Marshal.FinalReleaseComObject(shell);}
     }
     internal static bool Visuals {get{return File.Exists(History);}}
-    internal static void Change(bool remove,bool visuals,bool folders,bool startup){
+    internal static void Change(bool remove,bool visuals,bool folders,bool startup,bool trust=false){
         Check();
         bool update=Installed;
         if(remove&&!update)throw new IOException("Instalação não encontrada neste perfil.");
@@ -142,7 +142,7 @@ namespace Winjoshzeld {
         Directory.CreateDirectory(Programs);
         var undo=new List<Action>();
         var values=new Dictionary<string,object>{
-            {"DisplayName","Winjoshzeld"},{"DisplayVersion",Version},{"Publisher","Joshmaster"},
+            {"DisplayName","Winjoshzeld"},{"DisplayVersion",Version},{"Publisher","Josh"},
             {"DisplayIcon",Target+",0"},{"InstallLocation",Path.GetDirectoryName(Target)},
             {"UninstallString","\""+Target+"\" --uninstall"},{"NoModify",1},{"NoRepair",1},
             {"EstimatedSize",(int)(new FileInfo(Prefs.Exe).Length/1024)}
@@ -159,7 +159,10 @@ namespace Winjoshzeld {
         }
         bool notify=Visuals!=(!remove&&visuals);
         try{
-            if(!remove)File.Copy(Prefs.Exe,Target,true);
+            if(!remove){
+                File.Copy(Prefs.Exe,Target,true);
+                Signature.Verify(Target);
+            }
             Shortcut(remove);
             Integration.Executable=Target;
             if(!update&&Integration.Folders){
@@ -174,6 +177,7 @@ namespace Winjoshzeld {
             }
             if(remove)Prefs.Resident=Prefs.Replace=false;
             Prefs.Save();
+            Signature.Set(!remove&&trust,undo);
             using(var key=User.CreateSubKey(Product)){
                 foreach(var pair in values)if(remove)key.DeleteValue(pair.Key,false);else key.SetValue(pair.Key,pair.Value);
             }

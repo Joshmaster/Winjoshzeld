@@ -1,4 +1,4 @@
-param([switch]$Setup,[switch]$Sandbox)
+param([switch]$Setup,[switch]$Sandbox,[switch]$Sign)
 $ErrorActionPreference='Stop'
 $fx="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
 $stage=Join-Path $PSScriptRoot 'Assets'
@@ -17,9 +17,22 @@ foreach ($theme in 'Zonai','Sheikah'){
 }
 $src=(Get-ChildItem -Path "$PSScriptRoot\src\*.cs").FullName
 $name='Winjoshzeld.exe'
+if($Sign){
+  if($Sandbox){throw 'Sandbox cannot be signed'}
+  $refs+='/define:SIGNED'
+  $cert=Get-Item 'Cert:\CurrentUser\My\8FF7E287B3D50695BFD63DA7C6E45B175CE19E13'
+  if(!$cert.HasPrivateKey -or $cert.NotAfter -lt (Get-Date)){throw 'Signing key unavailable'}
+}
 if($Setup){$name='Winjoshzeld-Setup.exe';$refs+='/define:SETUP'}
 if($Sandbox){$name='Winjoshzeld-Test.exe';$refs+='/define:SANDBOX';$refs+='/main:Winjoshzeld.SetupAudit'}
 $ico=Join-Path $stage 'Zonai.ico'
 & "$fx\csc.exe" /nologo /target:winexe /platform:x64 /codepage:65001 /optimize+ /unsafe /win32icon:$ico /win32manifest:"$PSScriptRoot\app.manifest" /out:"$bin\$name" @refs @src
 if ($LASTEXITCODE) { throw 'Falha ao compilar' }
+if($Sign){
+  $result=Set-AuthenticodeSignature -FilePath "$bin\$name" -Certificate $cert -HashAlgorithm SHA256 -IncludeChain Signer
+  if($result.SignerCertificate.Thumbprint -ne $cert.Thumbprint){throw 'Signing failed'}
+  $assembly=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$bin\$name"))
+  $check=$assembly.GetType('Winjoshzeld.Signature').GetMethod('Verify',[Reflection.BindingFlags]'NonPublic, Static')
+  $check.Invoke($null,@("$bin\$name"))
+}
 Get-Item "$bin\$name" | Select-Object FullName,Length
