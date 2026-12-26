@@ -1,0 +1,24 @@
+# Somente arquivos destinados à distribuição
+/*
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/Build.ps1
+!/app.manifest
+!/src/
+/src/*
+!/src/*.cs
+!/Assets/
+/Assets/*
+!/Assets/*.def
+!/Assets/*.ico
+!/qa/
+/qa/*
+!/qa/*.cs
+!/qa/*.ps1
+!/docs/
+/docs/*
+!/docs/*.md
+!/docs/*.png
+!/docs/*.svg
+!/docs/*.gif

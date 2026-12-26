@@ -1,0 +1,38 @@
+$ErrorActionPreference='Stop'
+$base=Split-Path $PSScriptRoot -Parent
+$work=Join-Path $env:TEMP ('wj-qa-'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $work|Out-Null
+foreach($part in 'src','Assets','app.manifest','Build.ps1'){Copy-Item -LiteralPath (Join-Path $base $part) -Destination $work -Recurse}
+$utf=[Text.UTF8Encoding]::new($true)
+function Edit-Sandbox([string]$name,[string]$find,[string]$replace){
+ $file=Join-Path $work $name
+ $data=[IO.File]::ReadAllText($file)
+ if(!$data.Contains($find)){throw "Faltou adaptar $name / $find"}
+ [IO.File]::WriteAllText($file,$data.Replace($find,$replace),$utf)
+}
+Edit-Sandbox 'Build.ps1' '/target:winexe' '/target:exe /main:Winjoshzeld.Audit'
+Edit-Sandbox 'src\App.cs' 'Path.Combine(Machine.Local,"Winjoshzeld","App")' 'Audit.Root'
+Edit-Sandbox 'src\Dashboard.cs' 'if(App.Test)return;' ''
+Edit-Sandbox 'src\Dashboard.cs' 'Integration.Set(' 'Audit.Set('
+Edit-Sandbox 'src\Dashboard.cs' 'App.Apply();' 'Prefs.Save();'
+Edit-Sandbox 'src\Dashboard.cs' 'App.Quit)' 'Audit.Exit)'
+Edit-Sandbox 'src\Dock.cs' 'Process.Start("taskmgr.exe")' 'Audit.Cmd("taskmgr")'
+Edit-Sandbox 'src\Dock.cs' 'App.Quit);' 'Audit.Exit);'
+Edit-Sandbox 'src\Dock.cs' 'DateTime.UtcNow.AddSeconds(8);Update();' 'DateTime.UtcNow.AddSeconds(8);Audit.Cmd("tray");'
+Edit-Sandbox 'src\Dock.cs' 'Pick(h);' 'Audit.Cmd("pick");'
+Edit-Sandbox 'src\Dock.cs' 'list.IsOpen=true;' 'Audit.Overflow=list;'
+Edit-Sandbox 'src\Launcher.cs' 'else Apps(entry);' 'else Audit.Cmd("launch");'
+Edit-Sandbox 'src\Launcher.cs' 'if (!LockWorkStation())' 'if (!Audit.Cmd(op))'
+Edit-Sandbox 'src\Launcher.cs' 'if (!SetSuspendState(0,0,0))' 'if (!Audit.Cmd(op))'
+Edit-Sandbox 'src\Launcher.cs' 'Process.Start(Path.Combine(Environment.SystemDirectory,"shutdown.exe"),' 'Audit.Cmd('
+Edit-Sandbox 'src\Quick.cs' 'Process.Start(url)' 'Audit.Cmd(url)'
+Edit-Sandbox 'src\Quick.cs' 'var volume=(Volume)obj;' 'var volume=new Audit.Audio();'
+Edit-Sandbox 'src\Files.cs' 'Clipboard.' 'Audit.Clip.'
+Edit-Sandbox 'src\Files.cs' 'int error=SHFileOperation(ref op);' 'int error=Audit.Transfer(action,files,current);'
+Edit-Sandbox 'src\DesktopMenu.cs' 'shell.More(new WindowInteropHelper(this).Handle,x,y);' 'Audit.Cmd("more");'
+Edit-Sandbox 'src\DesktopMenu.cs' 'shell.Invoke(id);' 'Audit.Cmd("verb"+id);'
+Copy-Item -LiteralPath "$PSScriptRoot\Audit.cs" -Destination "$work\src"
+& "$work\Build.ps1"|Out-Null
+Write-Output $work
+& "$work\bin\Winjoshzeld.exe"
+if($LASTEXITCODE){throw "Falhas na auditoria"}

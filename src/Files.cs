@@ -1,0 +1,709 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.Specialized;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace Winjoshzeld
+{
+    // A window owns its own navigation, selection, watcher and short-lived listing.
+    internal sealed class Files : Window
+    {
+        sealed class Entry
+        {
+            public string Path { get; set; }
+            public string Name { get; set; }
+            public bool Folder { get; set; }
+            public DateTime Date { get; set; }
+            public long Bytes { get; set; }
+            public string Kind { get; set; }
+            public string Modified { get { return Date == default(DateTime) ? "" : Date.ToString("dd/MM/yyyy  HH:mm"); } }
+            public string Size { get { return Bytes < 0 ? "" : FormatSize(Bytes); } }
+            public ImageSource Glyph { get { try { return UI.Icon(Path,16); } catch { return null; } } }
+        }
+
+        static string FormatSize(long n)
+        {
+            string[] units = {"B","KB","MB","GB","TB","PB"};
+            double value = n;
+            int i = 0;
+            while(value >= 1024 && i < units.Length - 1) { value /= 1024; ++i; }
+            return value.ToString(i == 0 ? "0" : "0.#") + " " + units[i];
+        }
+
+        readonly Stack<string> back = new Stack<string>(), forward = new Stack<string>();
+        readonly List<Entry> home = new List<Entry>();
+        readonly ListBox list = new ListBox();
+        readonly StackPanel crumbs = new StackPanel { Orientation=Orientation.Horizontal };
+        readonly ScrollViewer trail = new ScrollViewer { VerticalScrollBarVisibility=ScrollBarVisibility.Disabled, HorizontalScrollBarVisibility=ScrollBarVisibility.Hidden };
+        readonly TextBox address = new TextBox(), filter = new TextBox();
+        readonly TextBlock status = UI.Text("",12), details = UI.Text("",13), heading = UI.Text("",17);
+        readonly Image preview = new Image { Stretch=Stretch.Uniform, MaxHeight=200, Margin=new Thickness(0,20,0,18) };
+        readonly Border pane = UI.Panel();
+        readonly Button[] columns = new Button[4];
+        readonly DispatcherTimer refresh = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(420) };
+        readonly Dictionary<string,Button> places = new Dictionary<string,Button>(StringComparer.OrdinalIgnoreCase);
+        readonly ContextMenu context = UI.Menu();
+        readonly string[] labels = {"Nome","Modificado em","Tipo","Tamanho"};
+        readonly double[] widths = {0,146,110,94};
+        List<Entry> rows = new List<Entry>();
+        string current;
+        bool descending, hidden=true, showPane=true, busy, loading, closed;
+        int sort, request;
+        Button prev, next, up, toggle, create, cut, copy, paste, rename, delete, detailsButton;
+        Grid headers;
+        FileSystemWatcher watcher;
+        CancellationTokenSource cancel;
+
+        public Files(string path)
+        {
+            Width=Math.Min(1220,SystemParameters.WorkArea.Width*.92);
+            Height=Math.Min(760,SystemParameters.WorkArea.Height*.91);
+            MinWidth=810; MinHeight=450;
+            WindowStartupLocation=WindowStartupLocation.CenterScreen;
+            Title="Arquivos  ·  Winjoshzeld";
+            Background=UI.Bg; Foreground=UI.Fg;
+            var root=new Grid();
+            Content=root;
+            var backdrop=UI.Art("vigilia");
+            backdrop.Opacity=.16; backdrop.IsHitTestVisible=false;
+            root.Children.Add(backdrop);
+            var frame=new DockPanel { Margin=new Thickness(12) };
+            root.Children.Add(frame);
+            Dock(frame,Navigation(),System.Windows.Controls.Dock.Top);
+            var tools=new DockPanel{Background=UI.Bg,Margin=new Thickness(0,0,0,8)};
+            var commands=Toolbar();commands.Margin=new Thickness(2,0,0,0);
+            Dock(tools,commands,System.Windows.Controls.Dock.Left);
+            var line=new Art("filete");line.Opacity=.68;line.Height=32;line.Margin=new Thickness(10,0,2,0);
+            line.Stretch=Stretch.UniformToFill;line.IsHitTestVisible=false;
+            tools.Children.Add(new Border{Child=line,ClipToBounds=true});
+            Dock(frame,tools,System.Windows.Controls.Dock.Top);
+            Dock(frame,Sidebar(),System.Windows.Controls.Dock.Left);
+            Dock(frame,PreviewPanel(),System.Windows.Controls.Dock.Right);
+            status.Margin=new Thickness(12,8,4,0);status.Background=UI.Bg;
+            status.Foreground=UI.Muted;
+            status.TextTrimming=TextTrimming.CharacterEllipsis;
+            Dock(frame,status,System.Windows.Controls.Dock.Bottom);
+            Dock(frame,Headers(),System.Windows.Controls.Dock.Top);
+            frame.Children.Add(BuildList());
+            SizeChanged+=delegate { ResizeView(); };
+            PreviewKeyDown+=Keys;
+            refresh.Tick+=delegate { refresh.Stop(); if(!busy) Reload(); };
+            Closed+=delegate { closed=true; ++request; StopWatching(); if(cancel!=null) cancel.Cancel(); };
+            Loaded+=delegate { ResizeView(); Navigate(path,0); };
+        }
+
+        static void Dock(DockPanel parent, UIElement child, Dock edge)
+        {
+            DockPanel.SetDock(child,edge); parent.Children.Add(child);
+        }
+        static Button ActionButton(string text,string tip,Action action)
+        {
+            var b=UI.Button(text,action);
+            b.ToolTip=tip;
+            b.Margin=new Thickness(2,0,2,0);
+            b.Padding=new Thickness(10,5,10,5);
+            b.MinWidth=0;
+            b.FontSize=13;
+            b.Height=32;
+            System.Windows.Automation.AutomationProperties.SetName(b,tip);
+            return b;
+        }
+        DockPanel Navigation()
+        {
+            var bar=new DockPanel { Margin=new Thickness(0,0,0,9) };
+            prev=ActionButton("←","Voltar (Alt + Esquerda)",delegate { History(-1); });
+            next=ActionButton("→","Avançar (Alt + Direita)",delegate { History(1); });
+            up=ActionButton("↑","Pasta superior (Alt + Cima)",ParentFolder);
+            foreach(var b in new[]{prev,next,up,ActionButton("↻","Atualizar (F5)",Reload)})
+                Dock(bar,b,System.Windows.Controls.Dock.Left);
+            var search=new DockPanel { Width=226, Margin=new Thickness(8,0,0,0) };
+            var hint=UI.Text("Filtrar",12);
+            hint.Foreground=UI.Muted; hint.VerticalAlignment=VerticalAlignment.Center;
+            hint.Margin=new Thickness(3,0,7,0);
+            Dock(search,hint,System.Windows.Controls.Dock.Left);
+            filter.ToolTip="Filtrar por nome nesta pasta (Ctrl + F)";
+            filter.VerticalContentAlignment=VerticalAlignment.Center;
+            filter.Height=34;
+            filter.TextChanged+=delegate { if(!loading) Filter(); };
+            filter.KeyDown+=delegate(object sender,KeyEventArgs e) {
+                if(e.Key==Key.Escape) { filter.Clear(); list.Focus(); e.Handled=true; }
+            };
+            search.Children.Add(filter);
+            Dock(bar,search,System.Windows.Controls.Dock.Right);
+            var route=UI.Panel();
+            route.Padding=new Thickness(4,0,4,0); route.Margin=new Thickness(7,0,0,0);
+            route.BorderBrush=UI.Line; route.BorderThickness=new Thickness(1);
+            var grid=new Grid();
+            trail.Content=crumbs;
+            trail.PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
+                if(e.OriginalSource==trail || e.OriginalSource==crumbs) EditAddress();
+            };
+            grid.Children.Add(trail);
+            address.Visibility=Visibility.Collapsed;
+            address.VerticalContentAlignment=VerticalAlignment.Center;
+            address.KeyDown+=delegate(object sender,KeyEventArgs e){
+                if(e.Key==Key.Enter) {
+                    string dest=Environment.ExpandEnvironmentVariables(address.Text.Trim().Trim('"'));
+                    try {
+                        if(dest.Length!=0 && !System.IO.Path.IsPathRooted(dest) && current!=null) dest=System.IO.Path.Combine(current,dest);
+                        if(File.Exists(dest)) Launch(dest); else Navigate(dest,0);
+                    } catch(Exception err) { App.Report(err.Message); }
+                    e.Handled=true;
+                }
+                if(e.Key==Key.Escape) { EndEdit(); list.Focus(); e.Handled=true; }
+            };
+            address.LostKeyboardFocus+=delegate { EndEdit(); };
+            grid.Children.Add(address);
+            route.Child=grid;
+            Dock(bar,ActionButton("✎","Editar endereço (Ctrl + L)",EditAddress),System.Windows.Controls.Dock.Right);
+            bar.Children.Add(route);
+            return bar;
+        }
+        void EditAddress()
+        {
+            trail.Visibility=Visibility.Collapsed; address.Visibility=Visibility.Visible;
+            address.Text=current??""; address.Focus(); address.SelectAll();
+        }
+        void EndEdit() { address.Visibility=Visibility.Collapsed; trail.Visibility=Visibility.Visible; }
+
+        void Breadcrumb(string name,string path)
+        {
+            var b=ActionButton(name,path??"Início",delegate { Navigate(path,0); });
+            b.Background=Brushes.Transparent; b.BorderThickness=new Thickness(0);
+            b.Padding=new Thickness(4,2,4,2);
+            if(path==current) b.Foreground=UI.Gold;
+            crumbs.Children.Add(b);
+        }
+        void UpdatePath()
+        {
+            EndEdit();
+            crumbs.Children.Clear();
+            Breadcrumb("Início",null);
+            var nodes=new Stack<DirectoryInfo>();
+            if(current!=null) for(var d=new DirectoryInfo(current); d!=null; d=d.Parent) nodes.Push(d);
+            foreach(var part in nodes) {
+                var separator=UI.Text("›",16); separator.Foreground=UI.Muted; separator.VerticalAlignment=VerticalAlignment.Center;
+                crumbs.Children.Add(separator);
+                Breadcrumb(part.Name,part.FullName);
+            }
+            Dispatcher.BeginInvoke(new Action(trail.ScrollToRightEnd),DispatcherPriority.Loaded);
+            prev.IsEnabled=back.Count>0; next.IsEnabled=forward.Count>0; up.IsEnabled=current!=null;
+            Title=(current==null?"Início":new DirectoryInfo(current).Name)+"  ·  Winjoshzeld";
+            foreach(var kv in places) kv.Value.Foreground=String.Equals(kv.Key,current??"",StringComparison.OrdinalIgnoreCase)?UI.Accent:UI.Fg;
+        }
+
+        WrapPanel Toolbar()
+        {
+            var bar=new WrapPanel { Margin=new Thickness(0,0,0,9) };
+            bar.Children.Add(create=ActionButton("+ Pasta","Nova pasta (Ctrl + Shift + N)",delegate{ NameDialog(null); }));
+            bar.Children.Add(cut=ActionButton("Recortar","Recortar (Ctrl + X)",delegate{ Copy(true); }));
+            bar.Children.Add(copy=ActionButton("Copiar","Copiar (Ctrl + C)",delegate{ Copy(false); }));
+            bar.Children.Add(paste=ActionButton("Colar","Colar (Ctrl + V)",Paste));
+            bar.Children.Add(rename=ActionButton("Renomear","Renomear (F2)",Rename));
+            bar.Children.Add(delete=ActionButton("Excluir","Mover para a Lixeira (Delete)",Recycle));
+            toggle=ActionButton("✓ Ocultos","Mostrar ou ocultar itens ocultos (Ctrl + H)",ToggleHidden);
+            bar.Children.Add(toggle);
+            bar.Children.Add(detailsButton=ActionButton("Detalhes","Painel de detalhes (Alt + P)",TogglePane));
+            return bar;
+        }
+        void Commands(){
+            bool ready=current!=null&&!busy&&!loading;
+            int count=list.SelectedItems.Count;
+            create.IsEnabled=paste.IsEnabled=ready;
+            cut.IsEnabled=copy.IsEnabled=delete.IsEnabled=ready&&count>0;
+            rename.IsEnabled=ready&&count==1;
+            toggle.IsEnabled=ready;
+        }
+        void TogglePane() { showPane=!showPane; ResizeView(); }
+        void ToggleHidden() { hidden=!hidden; toggle.Content=hidden?"✓ Ocultos":"Ocultos"; Reload(); }
+        void ResizeView()
+        {
+            pane.Visibility=showPane?Visibility.Visible:Visibility.Collapsed;
+            detailsButton.BorderBrush=showPane?UI.Accent:Brushes.Transparent;
+            double space=ActualWidth-275-(showPane?221:0);
+            for(int i=1;i<4;i++){
+                bool visible=space>=(i==1?455:i==2?565:305);
+                headers.ColumnDefinitions[i].Width=new GridLength(visible?widths[i]:0);
+                columns[i].Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+            }
+            if(pane.IsVisible) UpdatePreview();
+        }
+
+        void Place(StackPanel stack,string caption,string path)
+        {
+            if(path!=null && (path.Length==0 || places.ContainsKey(path))) return;
+            var b=ActionButton(caption,path??"Início",delegate { Navigate(path,0); });
+            var content=new StackPanel { Orientation=Orientation.Horizontal };
+            var icon=new Image { Width=16, Height=16, Margin=new Thickness(0,0,10,0) };
+            if(path!=null) { try { icon.Source=UI.Icon(path,16); } catch {} }
+            if(icon.Source!=null) content.Children.Add(icon);
+            content.Children.Add(new TextBlock { Text=caption, Width=124,TextTrimming=TextTrimming.CharacterEllipsis });
+            b.Content=content;
+            b.HorizontalContentAlignment=HorizontalAlignment.Left;
+            b.Background=Brushes.Transparent; b.BorderThickness=new Thickness(0);
+            places[path??""]=b;
+            stack.Children.Add(b);
+            if(path!=null) home.Add(new Entry { Name=caption, Path=path, Folder=true, Kind="Pasta", Bytes=-1 });
+        }
+        void Subtitle(StackPanel stack,string caption)
+        {
+            var t=UI.Text(caption,12); t.Foreground=UI.Gold; t.Margin=new Thickness(10,17,2,7);
+            stack.Children.Add(t);
+        }
+        Border Sidebar()
+        {
+            var panel=UI.Panel();
+            panel.Width=198; panel.Padding=new Thickness(5,7,5,10); panel.Margin=new Thickness(0,0,9,0);
+            var stack=new StackPanel();
+            panel.Child=new ScrollViewer { Content=stack, VerticalScrollBarVisibility=ScrollBarVisibility.Auto, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
+            Place(stack,"⌂    Início",null);
+            Subtitle(stack,"ACESSO RÁPIDO");
+            Place(stack,"Área de Trabalho",Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+            Place(stack,"Downloads",Downloads());
+            Place(stack,"Documentos",Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+            Place(stack,"Imagens",Environment.GetFolderPath(Environment.SpecialFolder.MyPictures));
+            Place(stack,"Músicas",Environment.GetFolderPath(Environment.SpecialFolder.MyMusic));
+            Place(stack,"Vídeos",Environment.GetFolderPath(Environment.SpecialFolder.MyVideos));
+            var cloud=Environment.GetEnvironmentVariable("OneDrive");
+            if(!String.IsNullOrEmpty(cloud)) Place(stack,"OneDrive",cloud);
+            Subtitle(stack,"UNIDADES");
+            foreach(var drive in DriveInfo.GetDrives()) {
+                string caption=drive.Name;
+                try {
+                    if(drive.DriveType==DriveType.Fixed && drive.IsReady) {
+                        caption=(String.IsNullOrEmpty(drive.VolumeLabel)?"Disco local":drive.VolumeLabel)+" ("+drive.Name.Substring(0,2)+")";
+                        Place(stack,caption,drive.Name);
+                        if(drive.TotalSize>0) stack.Children.Add(new ProgressBar { Height=3, Margin=new Thickness(12,1,13,7),
+                            Maximum=100,Value=100.0*(1.0-drive.AvailableFreeSpace/(double)drive.TotalSize),
+                            Foreground=UI.Accent,Background=UI.Line,BorderThickness=new Thickness(0),ToolTip=FormatSize(drive.AvailableFreeSpace)+" disponíveis" });
+                        continue;
+                    }
+                } catch {}
+                Place(stack,caption,drive.Name);
+            }
+            return panel;
+        }
+
+        [DllImport("shell32.dll")]
+        static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
+        static string Downloads()
+        {
+            Guid id=new Guid("374DE290-123F-4565-9164-39C4925E467B");
+            IntPtr path;
+            if(SHGetKnownFolderPath(ref id,0,IntPtr.Zero,out path)!=0) return "";
+            try { return Marshal.PtrToStringUni(path); } finally { Marshal.FreeCoTaskMem(path); }
+        }
+        Border PreviewPanel()
+        {
+            pane.Width=212; pane.Padding=new Thickness(14); pane.Margin=new Thickness(9,0,0,0);
+            var s=new StackPanel();
+            var caption=UI.Text("DETALHES",12); caption.Foreground=UI.Gold; s.Children.Add(caption);
+            s.Children.Add(preview);
+            heading.TextWrapping=TextWrapping.Wrap;
+            details.TextWrapping=TextWrapping.Wrap; details.Foreground=UI.Muted; details.Margin=new Thickness(0,10,0,0);
+            s.Children.Add(heading); s.Children.Add(details);
+            pane.Child=new ScrollViewer { Content=s,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
+            return pane;
+        }
+
+        Grid Headers()
+        {
+            var grid=headers=new Grid { Margin=new Thickness(7,0,22,4) };
+            for(int i=0;i<4;i++){
+                int index=i;
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width=i==0?new GridLength(1,GridUnitType.Star):new GridLength(widths[i]) });
+                var b=ActionButton(labels[i],"Classificar por "+labels[i].ToLower(),delegate {
+                    descending=sort==index && !descending; sort=index; Filter();
+                });
+                b.HorizontalContentAlignment=HorizontalAlignment.Left;
+                b.Background=Brushes.Transparent; b.Foreground=UI.Gold;
+                b.Padding=new Thickness(3); b.BorderThickness=new Thickness(0);
+                columns[i]=b; Grid.SetColumn(b,i); grid.Children.Add(b);
+            }
+            return grid;
+        }
+        ListBox BuildList()
+        {
+            list.Background=Brushes.Transparent; list.BorderThickness=new Thickness(0);
+            list.Foreground=UI.Fg;
+            list.SelectionMode=SelectionMode.Extended;
+            ScrollViewer.SetHorizontalScrollBarVisibility(list,ScrollBarVisibility.Disabled);
+            VirtualizingStackPanel.SetIsVirtualizing(list,true);
+            VirtualizingStackPanel.SetVirtualizationMode(list,VirtualizationMode.Recycling);
+            var row=new FrameworkElementFactory(typeof(DockPanel));
+            string[] fields={"Name","Modified","Kind","Size"};
+            for(int i=3;i>0;i--) {
+                var t=new FrameworkElementFactory(typeof(TextBlock));
+                t.SetValue(DockPanel.DockProperty,System.Windows.Controls.Dock.Right);
+                t.SetBinding(VisibilityProperty,new Binding("Visibility"){Source=columns[i]});
+                t.SetValue(WidthProperty,widths[i]); t.SetValue(VerticalAlignmentProperty,VerticalAlignment.Center);
+                t.SetValue(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis);
+                t.SetBinding(TextBlock.TextProperty,new Binding(fields[i]));
+                row.AppendChild(t);
+            }
+            var img=new FrameworkElementFactory(typeof(Image));
+            img.SetValue(WidthProperty,16.0); img.SetValue(HeightProperty,16.0); img.SetValue(MarginProperty,new Thickness(1,0,9,0));
+            img.SetBinding(Image.SourceProperty,new Binding("Glyph")); row.AppendChild(img);
+            var name=new FrameworkElementFactory(typeof(TextBlock));
+            name.SetBinding(TextBlock.TextProperty,new Binding("Name"));
+            name.SetBinding(ToolTipProperty,new Binding("Path"));
+            name.SetValue(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis);
+            name.SetValue(VerticalAlignmentProperty,VerticalAlignment.Center); row.AppendChild(name);
+            list.ItemTemplate=new DataTemplate { VisualTree=row };
+            var style=new Style(typeof(ListBoxItem));
+            style.Setters.Add(new Setter(HorizontalContentAlignmentProperty,HorizontalAlignment.Stretch));
+            style.Setters.Add(new Setter(HeightProperty,33.0));
+            style.Setters.Add(new Setter(ForegroundProperty,UI.Fg));
+            var box=new FrameworkElementFactory(typeof(Border));
+            box.SetValue(Border.CornerRadiusProperty,new CornerRadius(5));
+            box.SetValue(Border.PaddingProperty,new Thickness(9,0,3,0));
+            box.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(BackgroundProperty));
+            box.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
+            style.Setters.Add(new Setter(TemplateProperty,new ControlTemplate(typeof(ListBoxItem)){ VisualTree=box }));
+            style.Setters.Add(new Setter(BackgroundProperty,Brushes.Transparent));
+            var hover=new Trigger { Property=IsMouseOverProperty, Value=true };
+            hover.Setters.Add(new Setter(BackgroundProperty,UI.Surface)); style.Triggers.Add(hover);
+            var selection=new Trigger { Property=ListBoxItem.IsSelectedProperty, Value=true };
+            var glow=UI.Accent.Clone(); glow.Opacity=.22;
+            selection.Setters.Add(new Setter(BackgroundProperty,glow)); style.Triggers.Add(selection);
+            list.ItemContainerStyle=style;
+            list.PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
+                var rowItem=ItemsControl.ContainerFromElement(list,e.OriginalSource as DependencyObject) as ListBoxItem;
+                if(rowItem!=null)UI.Press(rowItem);
+            };
+            list.SelectionChanged+=delegate { UpdatePreview(); };
+            list.MouseDoubleClick+=delegate(object sender,MouseButtonEventArgs e) {
+                if(e.ChangedButton==MouseButton.Left && ItemsControl.ContainerFromElement(list,e.OriginalSource as DependencyObject) is ListBoxItem) { e.Handled=true; OpenSelected(); }
+            };
+            list.PreviewMouseRightButtonDown+=delegate(object sender,MouseButtonEventArgs e) {
+                var item=ItemsControl.ContainerFromElement(list,e.OriginalSource as DependencyObject) as ListBoxItem;
+                if(item==null) list.UnselectAll();
+                else if(!item.IsSelected) list.SelectedItem=item.Content;
+            };
+            list.ContextMenu=context;
+            list.ContextMenuOpening+=delegate { Menu(); };
+            return list;
+        }
+        void UpdatePreview()
+        {
+            Commands();
+            int n=list.SelectedItems.Count;
+            if(!loading) status.Text=list.Items.Count+" itens"+(n==0?"":"    ·    "+n+" selecionados");
+            preview.Source=null;
+            if(pane.Visibility!=Visibility.Visible) return;
+            var item=n==1?list.SelectedItem as Entry:null;
+            heading.Text=item==null?(n==0?"Selecione um item":n+" selecionados"):item.Name;
+            details.Text=item==null?"":item.Kind+"\n"+item.Size+"\n"+item.Modified+"\n\n"+item.Path;
+            if(item==null) return;
+            try {
+                string ext=System.IO.Path.GetExtension(item.Path).ToLowerInvariant();
+                if(item.Bytes>0 && item.Bytes<24*1024*1024 && new[]{".jpg",".jpeg",".png",".gif",".bmp"}.Contains(ext)) {
+                    using(var stream=File.OpenRead(item.Path)) {
+                        var bitmap=new BitmapImage(); bitmap.BeginInit(); bitmap.CacheOption=BitmapCacheOption.OnLoad;
+                        bitmap.DecodePixelWidth=180; bitmap.StreamSource=stream; bitmap.EndInit(); preview.Source=bitmap;
+                    }
+                }
+            } catch {}
+            if(preview.Source==null) preview.Source=item.Glyph;
+            preview.Height=preview.Source!=null && preview.Source.Width>32 ? 160 : 36;
+        }
+        void Filter()
+        {
+            var selected=list.SelectedItems.Cast<Entry>().Select(x=>x.Path).ToArray();
+            string query=filter.Text.Trim();
+            var filtered=rows.Where(x=>x.Name.IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0);
+            var ordered=filtered.OrderByDescending(x=>x.Folder);
+            Func<Entry,IComparable> by=e=>sort==1?(IComparable)e.Date:sort==2?(IComparable)e.Kind:sort==3?(IComparable)e.Bytes:e.Name.ToUpperInvariant();
+            var view=(descending?ordered.ThenByDescending(by):ordered.ThenBy(by)).ThenBy(x=>x.Name).ToList();
+            for(int i=0;i<4;i++) columns[i].Content=labels[i]+(sort==i?(descending?"  ↓":"  ↑"):"");
+            list.ItemsSource=view;
+            if(selected.Length>0) {
+                var paths=new HashSet<string>(selected,StringComparer.OrdinalIgnoreCase);
+                foreach(var entry in view.Where(x=>paths.Contains(x.Path))) list.SelectedItems.Add(entry);
+            }
+            UpdatePreview();
+        }
+        void History(int direction)
+        {
+            var stack=direction<0?back:forward;
+            if(stack.Count>0) Navigate(stack.Peek(),direction);
+        }
+        void ParentFolder()
+        {
+            if(current==null) return;
+            var parent=Directory.GetParent(current);
+            Navigate(parent==null?null:parent.FullName,0);
+        }
+        void Reload() { if(!loading && !closed) Navigate(current,0); }
+        static List<Entry> Enumerate(string dir,bool includeHidden,CancellationToken token)
+        {
+            var result=new List<Entry>();
+            foreach(var info in new DirectoryInfo(dir).EnumerateFileSystemInfos()){
+                token.ThrowIfCancellationRequested();
+                try {
+                    if((info.Attributes & FileAttributes.System)!=0 || (!includeHidden && (info.Attributes & FileAttributes.Hidden)!=0)) continue;
+                    bool folder=info is DirectoryInfo;
+                    string kind=folder?"Pasta":info.Extension.TrimStart('.').ToUpperInvariant();
+                    result.Add(new Entry { Path=info.FullName,Name=info.Name,Date=info.LastWriteTime,Folder=folder,Kind=kind==""?"Arquivo":kind,Bytes=folder?-1:((FileInfo)info).Length });
+                } catch(IOException) {} catch(UnauthorizedAccessException) {}
+            }
+            return result;
+        }
+        async void Navigate(string dest,int direction)
+        {
+            int id=++request;
+            if(cancel!=null) cancel.Cancel();
+            cancel=new CancellationTokenSource();
+            CancellationToken token=cancel.Token;
+            // WPF's disabled ListBox template paints a white rectangle during
+            // enumeration. Keep the old rows painted until the new rows arrive.
+            loading=true; Commands();status.ToolTip=null;status.Text="Carregando…"; refresh.Stop(); list.IsHitTestVisible=false;
+            try {
+                dest=String.IsNullOrWhiteSpace(dest)?null:new DirectoryInfo(dest).FullName;
+                var includeHidden=hidden;
+                var result=dest==null?home:await Task.Run(()=>Enumerate(dest,includeHidden,token),token);
+                if(id!=request) return;
+                bool changing=dest!=current;
+                bool animate=changing&&(current!=null||rows.Count>0);
+                if(changing) {
+                    if(direction==0) { if(rows.Count>0 || current!=null) back.Push(current); forward.Clear(); }
+                    if(direction<0) { back.Pop(); forward.Push(current); }
+                    if(direction>0) { forward.Pop(); back.Push(current); }
+                    current=dest; filter.Clear(); list.UnselectAll();
+                }
+                rows=result; loading=false;
+                UpdatePath(); Filter(); Watch();
+                if(animate)UI.Enter(list,7,145,1,.62);
+                if(list.Items.Count>0 && list.SelectedIndex<0) list.ScrollIntoView(list.Items[0]);
+            } catch(OperationCanceledException) {}
+            catch(Exception err) {
+                if(id!=request) return;
+                if(current==null) { rows=home; UpdatePath(); Filter(); }
+                status.Text="Não foi possível abrir. "+err.Message;
+                status.ToolTip=err.Message;
+            } finally { if(id==request) { list.IsHitTestVisible=true; loading=false;Commands(); } }
+        }
+        void StopWatching()
+        {
+            refresh.Stop();
+            if(watcher!=null) { watcher.Dispose(); watcher=null; }
+        }
+        void Watch()
+        {
+            StopWatching();
+            if(current==null) return;
+            try {
+                watcher=new FileSystemWatcher(current);
+                watcher.NotifyFilter=NotifyFilters.FileName|NotifyFilters.DirectoryName|NotifyFilters.LastWrite|NotifyFilters.Size;
+                watcher.Created+=Changed; watcher.Renamed+=Changed; watcher.Deleted+=Changed; watcher.Changed+=Changed;
+                watcher.EnableRaisingEvents=true;
+            } catch { StopWatching(); }
+        }
+        void Changed(object sender,FileSystemEventArgs args)
+        {
+            Dispatcher.BeginInvoke(new Action(delegate {
+                if(sender!=watcher || loading || busy || closed) return;
+                refresh.Stop(); refresh.Start();
+            }));
+        }
+        void Launch(string path)
+        {
+            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute=true,WorkingDirectory=System.IO.Path.GetDirectoryName(path) }); }
+            catch(Exception err) { App.Report(err.Message); }
+        }
+        internal void OpenHere(string path){Navigate(path,0);}
+        void OpenSelected()
+        {
+            if(loading||busy)return;
+            var item=list.SelectedItem as Entry;
+            if(item==null) return;
+            if(!item.Folder) Launch(item.Path);
+            else if(Prefs.NewWindow) App.NewFolderWindow(item.Path); else OpenHere(item.Path);
+        }
+
+        void Command(string caption,string key,Action action,bool enabled)
+        {
+            var item=new MenuItem { Header=caption,InputGestureText=key,IsEnabled=enabled };
+            item.Click+=delegate { action(); };
+            context.Items.Add(item);
+        }
+        void Menu()
+        {
+            context.Items.Clear();
+            if(loading||busy)return;
+            var entry=list.SelectedItem as Entry;
+            if(entry!=null) {
+                Command("Abrir","Enter",OpenSelected,true);
+                if(entry.Folder) Command(Prefs.NewWindow?"Abrir aqui":"Abrir em nova janela","",delegate {
+                    if(Prefs.NewWindow) OpenHere(entry.Path); else App.NewFolderWindow(entry.Path);
+                },true);
+                Command("Copiar caminho","",delegate { try { Clipboard.SetText(entry.Path); } catch(Exception err) { App.Report(err.Message); } },true);
+                context.Items.Add(new Separator());
+                if(current!=null) {
+                    Command("Copiar","Ctrl+C",delegate { Copy(false); },true);
+                    Command("Recortar","Ctrl+X",delegate { Copy(true); },true);
+                    Command("Renomear","F2",Rename,list.SelectedItems.Count==1);
+                    Command("Excluir","Del",Recycle,true);
+                }
+                context.Items.Add(new Separator());
+            }
+            if(current!=null) {
+                Command("Nova pasta","Ctrl+Shift+N",delegate { NameDialog(null); },true);
+                Command("Colar","Ctrl+V",Paste,true);
+            }
+            Command("Atualizar","F5",Reload,true);
+            Command(hidden?"Ocultar itens ocultos":"Mostrar itens ocultos","Ctrl+H",ToggleHidden,true);
+        }
+        void Rename()
+        {
+            if(current!=null && list.SelectedItems.Count==1) NameDialog(list.SelectedItem as Entry);
+        }
+        void NameDialog(Entry entry)
+        {
+            if(current==null || loading || busy) return;
+            string parent=current;
+            var dlg=new Window { Owner=this, Background=UI.Bg, Foreground=UI.Fg, Width=420, SizeToContent=SizeToContent.Height,
+                WindowStartupLocation=WindowStartupLocation.CenterOwner,Title=entry==null?"Nova pasta":"Renomear",ResizeMode=ResizeMode.NoResize };
+            var stack=new StackPanel { Margin=new Thickness(20) }; dlg.Content=stack;
+            var field=new TextBox { Text=entry==null?"Nova pasta":entry.Name,Padding=new Thickness(9),Margin=new Thickness(0,5,0,15) };
+            stack.Children.Add(UI.Text("Nome",13)); stack.Children.Add(field);
+            var panel=new StackPanel { Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right };
+            stack.Children.Add(panel);
+            var dismiss=ActionButton("Cancelar","Cancelar",delegate { dlg.Close(); });
+            dismiss.IsCancel=true; panel.Children.Add(dismiss);
+            var submit=ActionButton(entry==null?"Criar":"Salvar","Confirmar",delegate {
+                try {
+                    string title=field.Text;
+                    if(String.IsNullOrWhiteSpace(title) || title.EndsWith(".") || title.EndsWith(" ") || title.IndexOfAny(System.IO.Path.GetInvalidFileNameChars())>=0)
+                        throw new IOException("Escolha um nome válido.");
+                    string path=System.IO.Path.Combine(parent,title);
+                    if(entry==null) {
+                        if(Directory.Exists(path) || File.Exists(path)) throw new IOException("Esse nome já existe.");
+                        Directory.CreateDirectory(path);
+                    } else if(entry.Path!=path) {
+                        if(entry.Folder) Directory.Move(entry.Path,path); else File.Move(entry.Path,path);
+                    }
+                    dlg.DialogResult=true;
+                } catch(Exception err) { MessageBox.Show(dlg,err.Message,dlg.Title); }
+            });
+            submit.IsDefault=true; panel.Children.Add(submit);
+            dlg.Loaded+=delegate {
+                field.Focus(); field.Select(0,entry!=null&&!entry.Folder ? System.IO.Path.GetFileNameWithoutExtension(entry.Name).Length : field.Text.Length);
+            };
+            UI.Chrome(dlg);
+            if(dlg.ShowDialog()==true) Reload();
+        }
+        string[] Selected()
+        {
+            return list.SelectedItems.Cast<Entry>().Select(x=>x.Path).ToArray();
+        }
+        void Copy(bool cut)
+        {
+            if(loading || busy || current==null || list.SelectedItems.Count==0) return;
+            try {
+                var data=new DataObject();
+                var files=new StringCollection(); files.AddRange(Selected()); data.SetFileDropList(files);
+                data.SetData("Preferred DropEffect",new MemoryStream(BitConverter.GetBytes(cut?2:1)));
+                Clipboard.SetDataObject(data,true);
+                status.Text=files.Count+" itens na área de transferência";
+            } catch(Exception err) { App.Report(err.Message); }
+        }
+
+        [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+        struct ShellOperation {
+            public IntPtr hwnd;
+            public uint op;
+            public IntPtr from,to;
+            public ushort flags;
+            public int aborted;
+            public IntPtr mappings,title;
+        }
+        [DllImport("shell32.dll",CharSet=CharSet.Unicode)]
+        static extern int SHFileOperation(ref ShellOperation op);
+        [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+
+        // Delegate confirmation, collisions and recycle-bin fallback to the Windows shell.
+        bool Operate(uint action,string[] files)
+        {
+            if(busy || loading || current==null || files.Length==0) return false;
+            busy=true;
+            var op=new ShellOperation { hwnd=new System.Windows.Interop.WindowInteropHelper(this).Handle, op=action, flags=0x40 };
+            try {
+                foreach(string path in files) {
+                    if(String.IsNullOrEmpty(path) || path.IndexOfAny(new[]{'*','?','\0'})>=0 || !System.IO.Path.IsPathRooted(path) ||
+                        (!File.Exists(path) && !Directory.Exists(path)) || Directory.GetParent(path)==null)
+                        throw new IOException("Caminho inválido para esta operação.");
+                }
+                // Same-directory copies should become siblings with a new name.
+                if(action==2 && files.All(p=>String.Equals(Directory.GetParent(p).FullName,current,StringComparison.OrdinalIgnoreCase))) op.flags|=8;
+                op.from=Marshal.StringToHGlobalUni(String.Join("\0",files)+"\0");
+                if(action!=3) op.to=Marshal.StringToHGlobalUni(current+"\0");
+                int error=SHFileOperation(ref op);
+                if(error!=0 && op.aborted==0) App.Report("O Windows não concluiu a operação. Código "+error+".");
+                return error==0 && op.aborted==0;
+            } catch(Exception err) { App.Report(err.Message); return false; }
+            finally {
+                Marshal.FreeHGlobal(op.from); Marshal.FreeHGlobal(op.to); busy=false;
+                if(!closed) Reload();
+            }
+        }
+        void Paste()
+        {
+            if(current==null || busy || loading) return;
+            try {
+                uint seq=GetClipboardSequenceNumber();
+                if(!Clipboard.ContainsFileDropList()) return;
+                var files=Clipboard.GetFileDropList().Cast<string>().ToArray();
+                var effect=Clipboard.GetData("Preferred DropEffect") as MemoryStream;
+                bool move=effect!=null && effect.Length>=4 && BitConverter.ToInt32(effect.ToArray(),0)==2;
+                if(Operate(move?1u:2u,files) && move && seq==GetClipboardSequenceNumber()) Clipboard.Clear();
+            } catch(Exception err) { App.Report(err.Message); }
+        }
+        void Recycle()
+        {
+            if(current==null || list.SelectedItems.Count==0) return;
+            Operate(3,Selected());
+        }
+        void Keys(object sender,KeyEventArgs e)
+        {
+            var mods=Keyboard.Modifiers;
+            var key=e.Key==Key.System?e.SystemKey:e.Key;
+            if(mods==ModifierKeys.Control && key==Key.L) EditAddress();
+            else if(mods==ModifierKeys.Control && key==Key.F) { filter.Focus(); filter.SelectAll(); }
+            else if(address.IsKeyboardFocusWithin || filter.IsKeyboardFocusWithin) return;
+            else if(loading&&list.IsKeyboardFocusWithin&&key!=Key.Tab) { e.Handled=true;return; }
+            else if(mods==ModifierKeys.Alt && key==Key.Left) History(-1);
+            else if(mods==ModifierKeys.Alt && key==Key.Right) History(1);
+            else if(mods==ModifierKeys.Alt && key==Key.Up) ParentFolder();
+            else if(mods==ModifierKeys.Alt && key==Key.P) TogglePane();
+            else if(mods==ModifierKeys.Control && key==Key.H) ToggleHidden();
+            else if(mods==ModifierKeys.Control && key==Key.N) App.NewFolderWindow(current);
+            else if(mods==(ModifierKeys.Control|ModifierKeys.Shift) && key==Key.N) NameDialog(null);
+            else if(mods==ModifierKeys.Control && key==Key.C) Copy(false);
+            else if(mods==ModifierKeys.Control && key==Key.X) Copy(true);
+            else if(mods==ModifierKeys.Control && key==Key.V) Paste();
+            else if(mods==ModifierKeys.Control && key==Key.A) list.SelectAll();
+            else if(mods!=ModifierKeys.None) return;
+            else if(key==Key.F2) Rename();
+            else if(key==Key.F5) Reload();
+            else if(key==Key.Back) ParentFolder();
+            else if(key==Key.Enter && list.IsKeyboardFocusWithin) OpenSelected();
+            else if(key==Key.Delete && list.IsKeyboardFocusWithin) Recycle();
+            else return;
+            e.Handled=true;
+        }
+    }
+}

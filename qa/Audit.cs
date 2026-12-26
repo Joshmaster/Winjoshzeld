@@ -1,0 +1,269 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Automation;
+using System.Windows.Media;
+using System.Windows.Threading;
+namespace Winjoshzeld {
+internal static class Audit {
+ public static readonly string Root=Path.Combine(Path.GetTempPath(),"wj-case-"+Guid.NewGuid().ToString("N"));
+ static int errors,checks;
+ static string last;
+ public static bool Cmd(string s){last=s;return true;}
+ public static void Set(bool a,bool b){last=a+"/"+b;}
+ public static void Exit(){last="exit";}
+ public class Audio {
+    public static float level=.32f;public static bool mute;
+    public void GetMasterVolumeLevelScalar(out float l){l=level;}
+    public void GetMute(out bool m){m=mute;}
+    public void SetMute(bool m,ref Guid g){mute=m;}
+    public void SetMasterVolumeLevelScalar(float l,ref Guid g){level=l;}
+ }
+ public static class Clip {
+    static DataObject data=new DataObject();
+    public static bool ContainsFileDropList(){return data.ContainsFileDropList();}
+    public static System.Collections.Specialized.StringCollection GetFileDropList(){return data.GetFileDropList();}
+    public static void Clear(){data=new DataObject();}
+    public static void SetText(string s){last=s;}
+    public static void SetDataObject(DataObject d,bool persist){data=d;}
+    public static object GetData(string s){return data.GetData(s);}
+ }
+ public static int Transfer(uint action,string[] paths,string target){
+    foreach(var src in paths){
+        foreach(var path in new[]{src,target})if(!Path.GetFullPath(path).StartsWith(Root+"\\",StringComparison.OrdinalIgnoreCase))throw new Exception("fora do teste");
+        var dst=Path.Combine(target,Path.GetFileName(src));
+        if(action==2)File.Copy(src,dst);
+        else if(action==1)File.Move(src,dst);
+        else if(action==3)File.Move(src,Path.Combine(Root,Guid.NewGuid().ToString()));
+        else throw new Exception("operação");
+    }return 0;
+ }
+ static void Check(bool ok,string label){checks++;if(!ok)errors++;Console.WriteLine((ok?"OK ":"FAIL ")+label);}
+ static void Group(string label,Action run){
+    Console.WriteLine("== "+label);
+    try{run();}catch(Exception ex){Check(false,label+" "+ex.GetBaseException());}
+    foreach(Window w in Application.Current.Windows.Cast<Window>().ToArray())if(w.IsVisible)w.Close();
+    Wait(50);
+ }
+ static void Wait(int ms=24){
+    var loop=new DispatcherFrame();
+    var t=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(ms)};
+    t.Tick+=delegate{t.Stop();loop.Continue=false;}; t.Start(); Dispatcher.PushFrame(loop);
+ }
+ static T Field<T>(object o,string name){return (T)o.GetType().GetField(name,BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Public).GetValue(o);}
+ static void Call(object o,string name,params object[] args){o.GetType().GetMethod(name,BindingFlags.NonPublic|BindingFlags.Instance).Invoke(o,args);}
+ static IEnumerable<T> All<T>(DependencyObject root) where T:DependencyObject{
+    if(root is T)yield return (T)root;
+    for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++)
+        foreach(var v in All<T>(VisualTreeHelper.GetChild(root,i)))yield return v;
+ }
+ static T WindowOf<T>() where T:Window{return Application.Current.Windows.OfType<T>().FirstOrDefault(w=>w.IsVisible);}
+ static string Label(Button b){return b.Content as string??String.Join(" ",All<TextBlock>(b).Select(t=>t.Text));}
+ static Button Find(Window w,string name){
+    var b=All<Button>(w).FirstOrDefault(x=>x.IsVisible&&(Label(x)==name||AutomationProperties.GetName(x)==name||Label(x).EndsWith(" "+name)));
+    if(b==null)throw new Exception("botão ausente "+name);return b;
+ }
+ static void Click(Button b){if(!b.IsEnabled)throw new Exception("desativado "+Label(b));b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Wait();}
+ static void Click(Window w,string name){Click(Find(w,name));}
+ static void Menu(MenuItem m){m.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Wait();}
+ static void Panel(){
+    App.Settings();Wait();var w=WindowOf<Dashboard>();
+    var card=Find(w,Prefs.Theme);
+    var wave=(Border)card.Template.FindName("wave",card);
+    bool motion=Prefs.Motion;
+    Prefs.Motion=false;UI.Press(card);Check(wave.Background==null,"sem efeito com animações desligadas");
+    Prefs.Motion=motion;
+    if(motion&&SystemParameters.ClientAreaAnimation){
+        UI.Press(card);Wait(40);Check(wave.Background!=null,"brilho do clique");
+        UI.Press(card);Wait(400);Check(wave.Background==null,"cliques seguidos sem brilho residual");
+    }
+    foreach(int rate in new[]{30,60,75}){
+        Prefs.Fps=rate;
+        var timeline=UI.Timed(new System.Windows.Media.Animation.DoubleAnimation());
+        Check(System.Windows.Media.Animation.Timeline.GetDesiredFrameRate(timeline)==rate,"limite do movimento "+rate);
+    }
+    foreach(string s in new[]{"Zonai","Sheikah",Prefs.Theme}){Click(w,s);Check(Field<string>(w,"theme")==s,"tema "+s);}
+    foreach(int i in new[]{30,60,75}){Click(w,i.ToString());Check(Field<int>(w,"fps")==i,"fps "+i);}
+    foreach(var c in All<CheckBox>(w).ToArray()){
+        bool? state=c.IsChecked;c.IsChecked=!state;Check(c.IsChecked!=state,((TextBlock)c.Content).Text);c.IsChecked=state;
+    }
+    Click(w,"Abrir arquivos");Check(WindowOf<Files>()!=null,"atalho arquivos");WindowOf<Files>().Close();
+    Click(w,"Menu Iniciar");Check(WindowOf<Launcher>()!=null,"atalho iniciar");
+    var surface=(FrameworkElement)WindowOf<Launcher>().Content;
+    if(motion&&SystemParameters.ClientAreaAnimation){
+        var group=surface.RenderTransform as TransformGroup;
+        Check(group!=null&&group.Children.OfType<TranslateTransform>().Any(),"entrada do Iniciar");
+        Wait(310);
+        Check(surface.RenderTransform.Value.IsIdentity&&surface.Opacity==1,"Iniciar na posição final");
+    }
+    WindowOf<Launcher>().Close();
+    Click(w,"Controles rápidos");Check(WindowOf<Quick>()!=null,"atalho painel");WindowOf<Quick>().Close();
+    Field<CheckBox>(w,"resident").IsChecked=false;Wait();
+    Click(w,"Só no app");Check(!Prefs.Resident&&!Prefs.Replace,"só app");
+    Click(w,"Ativar barra e aplicar");Check(Prefs.Resident&&Prefs.Replace,"ativar");
+    Field<CheckBox>(w,"login").IsChecked=true;Field<CheckBox>(w,"folders").IsChecked=true;
+    Click(w,"Aplicar à barra e ao app");Check(last=="True/True","integração simulada");
+    Click(w,"Encerrar o app");Check(last=="exit","encerrar");
+    Prefs.Replace=Prefs.Resident=false;Prefs.Multi=Prefs.Motion=Prefs.Lift=Prefs.NewWindow=true;
+ }
+ static void Start(){
+    App.Menu(false);Wait(250);var w=WindowOf<Launcher>();
+    for(int i=0;i<80&&(bool)typeof(Launcher).GetField("pending",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);i++)Wait(100);
+    Click(w,"Ordem alfabética");Click(w,"Por categoria");Check(true,"modos");
+    var cats=All<Button>(w).Where(b=>Label(b).EndsWith("  ›")).Select(Label).ToArray();
+    foreach(var name in cats){Click(w,name);Click(w,"Voltar");Check(true,name);}
+    Check(cats.Length>0,"categorias");
+    var q=Field<TextBox>(w,"search");q.Text="zxxyywwzz";Wait();Check(All<TextBlock>(w).Any(t=>t.Text.Contains("Nenhum aplicativo")),"busca vazia");
+    Click(w,"Limpar");Check(q.Text=="","limpar");
+    q.Text="arquivos";Wait();
+    for(int i=0;i<2;i++){
+        var b=All<Button>(w).First(x=>x.ToolTip as string=="Arquivos");var m=(MenuItem)b.ContextMenu.Items[0];string head=m.Header.ToString();Menu(m);
+        Check(File.Exists(Path.Combine(Root,"fixados.txt")),head);
+    }
+    Click(w,"Limpar");Click(w,"Ordem alfabética");
+    var external=All<Button>(w).First(b=>b.ToolTip is string && (string)b.ToolTip!="Arquivos");
+    last=null;Click(external);Check(last=="launch","abrir aplicativo simulado");
+    App.Menu(false);Wait();w=WindowOf<Launcher>();
+    Click(w,"Energia");Click(w,"Voltar");
+    foreach(string op in new[]{"Bloquear","Suspender","Desligar","Reiniciar"}){
+        Click(w,"Energia");Click(w,op);Click(w,"Cancelar");Check(w.IsVisible,"cancelar "+op);
+        Click(w,"Energia");Click(w,op);last=null;Click(w,op);
+        Check(!w.IsVisible && last==(op=="Desligar"?"/s /t 0":op=="Reiniciar"?"/r /t 0":op),"simulação "+op);
+        App.Menu(false);Wait();w=WindowOf<Launcher>();
+    }
+    Click(w,"Configurações");Check(WindowOf<Dashboard>()!=null,"configurações");WindowOf<Dashboard>().Close();
+    App.Menu(false);Wait();Click(WindowOf<Launcher>(),"Arquivos");Check(WindowOf<Files>()!=null,"arquivos");
+ }
+ static void Panels(){
+    App.Popup(new CalendarPanel());var cal=WindowOf<CalendarPanel>();Wait();
+    foreach(var label in new[]{"›","‹"}){
+        Click(cal,label);
+        string expected=DateTime.Today.AddMonths(label=="›"?1:0).ToString("MMMM yyyy",new System.Globalization.CultureInfo("pt-BR"));
+        Check(All<TextBlock>(cal).Any(t=>t.Text==expected),expected);
+    }
+    Click(cal,"✕");Check(!cal.IsVisible,"fechar calendário");
+    var w=new Quick();App.Popup(w);Wait();
+    foreach(var name in new[]{"Rede","Tela","Bluetooth","Saída de áudio"}){last=null;Click(w,name);Check(last!=null&&last.StartsWith("ms-settings:"),name+" "+last);}
+    var mute=All<Button>(w).First(b=>b.ToolTip as string=="Ativar ou silenciar o som");
+    Click(mute);Check(Audio.mute,"mudo");Click(mute);Check(!Audio.mute,"som");
+    var slider=All<Slider>(w).Single();slider.Value=56;Check(Math.Abs(Audio.level-.56)<.01,"volume");
+    Audio.level=.25f;Audio.mute=true;Wait(750);
+    Check(Math.Abs(slider.Value-25)<.1,"sincronizar volume externo");Click(mute);Check(!Audio.mute,"sincronizar mudo externo");
+    Audio.mute=false;
+    Click(w,"Configurações do Winjoshzeld");Check(WindowOf<Dashboard>()!=null,"atalho configurações");
+    w=new Quick();App.Popup(w);Wait();Click(w,"✕");Check(!w.IsVisible,"fechar controles");
+ }
+
+ static void Ready(Files w){
+    for(int i=0;i<100&&Field<bool>(w,"loading");i++)Wait(25);
+    if(Field<bool>(w,"loading"))throw new Exception("tempo excedido");
+    Wait();
+ }
+ static void Select(ListBox list,string name){
+    list.UnselectAll();
+    list.SelectedItem=list.Items.Cast<object>().First(o=>o.GetType().GetProperty("Name").GetValue(o,null).ToString()==name);Wait();
+ }
+ static void FileTests(){
+    var dir=Directory.CreateDirectory(Path.Combine(Root,Prefs.Theme)).FullName;
+    string src=Path.Combine(dir,"a.txt"),dst=Path.Combine(dir,"Destino"),hidden=Path.Combine(dir,"oculto");
+    File.WriteAllText(src,"audit");File.WriteAllText(hidden,"x");File.SetAttributes(hidden,FileAttributes.Hidden);
+    var w=new Files(dir);UI.Chrome(w);w.Show();Ready(w);var list=Field<ListBox>(w,"list");
+    var filter=Field<TextBox>(w,"filter");
+    Check(!Find(w,"Excluir").IsEnabled&&!Find(w,"Renomear").IsEnabled&&!Find(w,"Copiar").IsEnabled,"ações sem seleção");
+    filter.Text="a.txt";Check(list.Items.Count==1,"filtro");filter.Clear();
+    Click(w,"✓ Ocultos");Ready(w);Check(list.Items.Count==1,"ocultar");
+    Click(w,"Ocultos");Ready(w);Check(list.Items.Count==2,"mostrar ocultos");
+    Click(w,"✎");Check(Field<TextBox>(w,"address").IsVisible,"endereço");Call(w,"EndEdit");
+    w.Width=1220;Wait();Click(w,"Detalhes");Check(!Field<Border>(w,"pane").IsVisible,"ocultar painel");
+    Click(w,"Detalhes");Select(list,"a.txt");Check(Field<TextBlock>(w,"heading").Text=="a.txt","prévia");
+    w.Width=860;Wait();Click(w,"Detalhes");Click(w,"Detalhes");Check(Field<Border>(w,"pane").IsVisible,"detalhes janela estreita");w.Width=1220;Wait();
+    foreach(var col in Field<Button[]>(w,"columns")){var name=Label(col);Click(col);Click(col);Check(Label(col).Contains("↓")||Label(col).Contains("↑"),name);}
+    Action<string,string,string> dialog=delegate(string action,string input,string button){
+        w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate{
+            var dlg=w.OwnedWindows.OfType<Window>().First();
+            try{All<TextBox>(dlg).First().Text=input;Click(dlg,button);}finally{if(dlg.IsVisible)dlg.Close();}
+        }));
+        Click(w,action);Ready(w);
+    };
+    dialog("+ Pasta","skip","Cancelar");Check(!Directory.Exists(Path.Combine(dir,"skip")),"cancelar");
+    dialog("+ Pasta","Teste","Criar");Check(Directory.Exists(Path.Combine(dir,"Teste")),"criar");
+    Select(list,"Teste");dialog("Renomear","Destino","Salvar");Check(Directory.Exists(dst),"renomear");
+    Select(list,"a.txt");Click(w,"Copiar");
+    Select(list,"Destino");Call(w,"OpenSelected");Ready(w);
+    var other=Application.Current.Windows.OfType<Files>().First(x=>x!=w);Ready(other);Check(Field<string>(other,"current")==dst,"nova janela");other.Close();
+    Action<string> context=delegate(string action){Call(w,"Menu");Menu(Field<ContextMenu>(w,"context").Items.OfType<MenuItem>().First(x=>x.Header.ToString()==action));Ready(w);};
+    context("Copiar caminho");Check(last==dst,"copiar caminho");context("Abrir aqui");Check(Field<string>(w,"current")==dst,"abrir aqui");
+    Click(w,"Colar");Ready(w);Check(File.Exists(Path.Combine(dst,"a.txt"))&&File.Exists(src),"copiar colar");
+    Select(list,"a.txt");Click(w,"Excluir");Ready(w);Check(list.Items.Count==0,"excluir simulado");
+    Click(w,"←");Ready(w);Check(Field<string>(w,"current")==dir,"voltar");
+    Select(list,"a.txt");context("Recortar");Click(w,"→");Ready(w);Check(Field<string>(w,"current")==dst,"avançar");
+    context("Colar");Check(File.Exists(Path.Combine(dst,"a.txt"))&&!File.Exists(src),"mover");
+    Click(w,"↑");Ready(w);Check(Field<string>(w,"current")==dir,"subir");
+    Click(w,"↻");Ready(w);Check(list.Items.Count==2,"atualizar");
+    Prefs.NewWindow=false;Select(list,"Destino");context("Abrir");Check(Field<string>(w,"current")==dst,"mesma janela");
+    App.OpenFolder(null);Ready(w);
+    Check(Application.Current.Windows.OfType<Files>().Count()==1&&Field<string>(w,"current")==dst,"atalho preserva a pasta atual");
+    App.OpenFolder(dir);Check(list.IsEnabled,"lista mantém cores durante navegação");Ready(w);
+    Check(Application.Current.Windows.OfType<Files>().Count()==1&&Field<string>(w,"current")==dir,"pasta externa reutiliza janela");
+    Select(list,"Destino");context("Abrir em nova janela");
+    var explicitWindow=Application.Current.Windows.OfType<Files>().Single(f=>f!=w);Ready(explicitWindow);
+    Check(Field<string>(explicitWindow,"current")==dst,"nova janela explícita");explicitWindow.Close();
+    Click(w,"←");Ready(w);Check(Field<string>(w,"current")==dst,"histórico após abertura externa");Prefs.NewWindow=true;
+    Click(w,Prefs.Theme);Ready(w);Check(Field<string>(w,"current")==dir,"caminho");
+    Call(w,"Navigate",Path.Combine(dir,"inexistente"),0);Ready(w);Check(Field<string>(w,"current")==dir,"pasta inexistente");
+    Click(w,"↻");Ready(w);Check(Field<TextBlock>(w,"status").ToolTip==null,"limpar erro");
+    foreach(var pair in Field<Dictionary<string,Button>>(w,"places")){
+        if(pair.Key!=""&&!Directory.Exists(pair.Key)){Console.WriteLine("SKIP local ausente");continue;}
+        Click(pair.Value);Ready(w);Check((Field<string>(w,"current")??"")==pair.Key,"local "+Label(pair.Value));
+    }
+    Click(Field<Dictionary<string,Button>>(w,"places")[""]);Ready(w);
+    Check(!Find(w,"+ Pasta").IsEnabled&&!Find(w,"Colar").IsEnabled,"início sem alterações");
+ }
+ public static ContextMenu Overflow;
+ static void DockTest(){
+    var dock=(TaskDock)Activator.CreateInstance(typeof(TaskDock),BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{System.Windows.Forms.Screen.PrimaryScreen},null);
+    var windows=new Dictionary<IntPtr,string>();
+    for(int i=0;i<100;i++)windows[new IntPtr(-5000-i)]="Teste "+i;
+    Call(dock,"Refresh",windows);
+    var overflow=Field<Button>(dock,"overflow");Check(overflow.Visibility==Visibility.Visible,"outras janelas");
+    Click(overflow);last=null;Menu((MenuItem)Overflow.Items[0]);Check(last=="pick","selecionar excedente");
+    windows.Clear();Call(dock,"Refresh",windows);Check(overflow.Visibility==Visibility.Collapsed,"remover excedentes");
+    foreach(var item in dock.ContextMenu.Items.OfType<MenuItem>()){
+        last=null;Menu(item);
+        var w=WindowOf<Dashboard>();var f=WindowOf<Files>();
+        Check(last!=null||w!=null||f!=null,"barra "+item.Header);
+        if(w!=null)w.Close();if(f!=null)f.Close();
+    }
+    App.Exiting=true;dock.Close();App.Exiting=false;
+ }
+ static void Desktop(){
+    DesktopMenu.Open(70,80);Wait(90);
+    var w=WindowOf<DesktopMenu>();
+    Func<string[]> rows=()=>All<Button>(w).Where(b=>b.IsEnabled).Select(b=>AutomationProperties.GetName(b)).ToArray();
+    foreach(string label in rows()){
+        last=null;Click(w,label);
+        if(w.IsVisible){
+            Check(rows().Length>1,"submenu "+label);
+            Click(w,rows()[0]);Check(rows().Contains("Mostrar mais opções"),"voltar "+label);
+        }else{
+            Check(last!=null,"simulação "+label);DesktopMenu.Open(70,80);Wait();w=WindowOf<DesktopMenu>();
+        }
+    }
+ }
+ [STAThread] public static int Main(){
+    Directory.CreateDirectory(Root);App.Test=true;var app=new App{ShutdownMode=ShutdownMode.OnExplicitShutdown};
+    SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+    foreach(string theme in new[]{"Sheikah","Zonai"}){
+        Prefs.Theme=theme;UI.Apply();Console.WriteLine(theme);
+        Group("painel",Panel);Group("iniciar",Start);Group("controles",Panels);Group("arquivos",FileTests);Group("desktop",Desktop);Group("barra",DockTest);
+    }
+    Console.WriteLine("checks="+checks+" failures="+errors);
+    app.Shutdown();return errors==0?0:1;
+ }
+}
+}
