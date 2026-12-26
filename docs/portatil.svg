@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="248" height="52" viewBox="0 0 248 52">
+  <path d="M13 1H246V38L233 51H2V14Z" fill="#0D283B" stroke="#4BB7DF" stroke-width="1.6"/>
+  <g transform="translate(24 14)" fill="none" stroke="#94E9FF" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 10-5 10 5-10 5zM2 7v11l10 5 10-5V7M12 12v11M7 5l10 5"/></g>
+  <text x="140" y="32" fill="#94E9FF" font-family="Segoe UI,Arial,sans-serif" font-weight="600" font-size="17" text-anchor="middle">Versão portátil</text>
+</svg>
