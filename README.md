@@ -27,7 +27,7 @@ No **Zonai**, um olho verde pulsa entre círculos de runas douradas. No **Sheika
 
 - **Barra de tarefas** · Clique com o botão direito em um aplicativo e selecione **Fixar na barra de tarefas**. O atalho permanece na barra do Winjoshzeld mesmo depois de fechar a janela.
 - **Iniciar** · Encontre um aplicativo pela busca, navegue por categoria ou fixe seus favoritos.
-- **Arquivos** · Acesse suas unidades em **Este Computador**, abra pastas na mesma janela e visualize o conteúdo no painel lateral.
+- **Arquivos** · Em **Este Computador**, acesse as unidades ou clique em **Propriedades do sistema** para consultar as especificações do PC. Use **Alt + Enter** em um arquivo, pasta ou unidade para ver suas propriedades.
 - **Controles rápidos** · Ajuste o volume e acesse as opções de rede direto da barra.
 
 ### Primeiros passos
@@ -51,6 +51,7 @@ Para experimentar sem instalar, extraia a [versão portátil](https://github.com
 | <kbd>Win</kbd> + <kbd>E</kbd> | Abrir Arquivos com a integração ativa e o app em execução |
 | <kbd>Shift</kbd> + botão direito | Usar o menu original na área de trabalho |
 | <kbd>Ctrl</kbd> + <kbd>H</kbd> | Alternar itens ocultos em Arquivos |
+| <kbd>Alt</kbd> + <kbd>Enter</kbd> | Ver as propriedades do item em foco ou do sistema em **Este Computador** sem seleção |
 
 <details>
 <summary>Compilar e testar</summary>

@@ -53,6 +53,8 @@ namespace Winjoshzeld
         readonly StackPanel driveList=new StackPanel();
         readonly DispatcherTimer checkDrives=new DispatcherTimer{Interval=TimeSpan.FromSeconds(3)};
         [DllImport("kernel32")] static extern uint GetLogicalDrives();
+        [DllImport("shell32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
+        static extern bool SHObjectProperties(IntPtr owner,uint type,string name,string initialPage);
         uint driveMask;
         readonly ListBox list = new ListBox();
         readonly StackPanel crumbs = new StackPanel { Orientation=Orientation.Horizontal };
@@ -64,7 +66,7 @@ namespace Winjoshzeld
         readonly Button[] columns = new Button[4];
         readonly DispatcherTimer refresh = new DispatcherTimer { Interval=TimeSpan.FromMilliseconds(420) };
         readonly Dictionary<string,Button> places = new Dictionary<string,Button>(StringComparer.OrdinalIgnoreCase);
-        readonly ContextMenu context = UI.Menu();
+        Button systemButton;
         readonly string[] labels = {"Nome","Modificado em","Tipo","Tamanho"};
         readonly double[] widths = {0,146,110,94};
         List<Entry> rows = new List<Entry>();
@@ -196,6 +198,7 @@ namespace Winjoshzeld
             b.Background=Brushes.Transparent; b.BorderThickness=new Thickness(0);
             b.Padding=new Thickness(4,2,4,2);
             if(path==LocationKey) b.Foreground=UI.Gold;
+            AttachPlaceMenu(b,path);
             crumbs.Children.Add(b);
         }
         void UpdatePath()
@@ -212,17 +215,21 @@ namespace Winjoshzeld
             foreach(var part in nodes) {
                 var separator=UI.Text("›",16); separator.Foreground=UI.Muted; separator.VerticalAlignment=VerticalAlignment.Center;
                 crumbs.Children.Add(separator);
-                Breadcrumb(part.Name,part.FullName);
+                Button drive;
+                var title=part.Parent==null && places.TryGetValue(part.FullName,out drive)
+                    ? (string)drive.Tag : part.Name;
+                Breadcrumb(title,part.FullName);
             }
             Dispatcher.BeginInvoke(new Action(trail.ScrollToRightEnd),DispatcherPriority.Loaded);
             prev.IsEnabled=back.Count>0; next.IsEnabled=forward.Count>0; up.IsEnabled=LocationKey!=null;
-            Title=(computer?"Este Computador":current==null?"Início":new DirectoryInfo(current).Name)+"  ·  Winjoshzeld";
+            Title=(computer?"Este Computador":current==null?"Início":crumbs.Children.OfType<Button>().Last().Content.ToString())+"  ·  Winjoshzeld";
             foreach(var kv in places) kv.Value.Foreground=String.Equals(kv.Key,LocationKey??"",StringComparison.OrdinalIgnoreCase)?UI.Accent:UI.Fg;
         }
 
         WrapPanel Toolbar()
         {
             var bar=new WrapPanel { Margin=new Thickness(0,0,0,9) };
+            bar.Children.Add(systemButton=ActionButton("Propriedades do sistema","Propriedades do sistema",OpenSystemProperties));
             bar.Children.Add(create=ActionButton("+ Pasta","Nova pasta (Ctrl + Shift + N)",delegate{ NameDialog(null); }));
             bar.Children.Add(cut=ActionButton("Recortar","Recortar (Ctrl + X)",delegate{ Copy(true); }));
             bar.Children.Add(copy=ActionButton("Copiar","Copiar (Ctrl + C)",delegate{ Copy(false); }));
@@ -241,6 +248,9 @@ namespace Winjoshzeld
             cut.IsEnabled=copy.IsEnabled=delete.IsEnabled=ready&&count>0;
             rename.IsEnabled=ready&&count==1;
             toggle.IsEnabled=ready;
+            systemButton.Visibility=current==null?Visibility.Visible:Visibility.Collapsed;
+            foreach(var button in new[]{create,cut,copy,paste,rename,delete,toggle})
+                button.Visibility=current==null?Visibility.Collapsed:Visibility.Visible;
         }
         void TogglePane() { showPane=!showPane; ResizeView(); }
         void ToggleHidden() { hidden=!hidden; toggle.Content=hidden?"✓ Ocultos":"Ocultos"; Reload(); }
@@ -269,8 +279,10 @@ namespace Winjoshzeld
             if(icon.Source!=null) content.Children.Add(icon);
             content.Children.Add(new TextBlock { Text=caption, Width=124,TextTrimming=TextTrimming.CharacterEllipsis });
             b.Content=content;
+            b.Tag=caption;
             b.HorizontalContentAlignment=HorizontalAlignment.Left;
             b.Background=Brushes.Transparent; b.BorderThickness=new Thickness(0);
+            AttachPlaceMenu(b,path);
             places[path??""]=b;
             stack.Children.Add(b);
             if(path!=null&&path!=Computer){
@@ -308,16 +320,15 @@ namespace Winjoshzeld
         }
         static IEnumerable<string> KnownDrives(){
             var letters=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach(string path in new[]{@"Network",@"Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2"}){
-                try{
-                    using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(path)){
-                        if(key!=null)foreach(var item in key.GetSubKeyNames()){
-                            string letter=item.ToUpperInvariant();
-                            if(letter.Length==1&&letter[0]>='A'&&letter[0]<='Z')letters.Add(letter+":\\");
-                        }
+            // Only persistent mappings should appear while offline.
+            try{
+                using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey("Network")){
+                    if(key!=null)foreach(var item in key.GetSubKeyNames()){
+                        string letter=item.ToUpperInvariant();
+                        if(letter.Length==1&&letter[0]>='A'&&letter[0]<='Z')letters.Add(letter+":\\");
                     }
-                }catch(System.Security.SecurityException){}catch(UnauthorizedAccessException){}
-            }
+                }
+            }catch(System.Security.SecurityException){}catch(UnauthorizedAccessException){}
             return letters.OrderBy(s=>s);
         }
         void RefreshDrives(){
@@ -445,8 +456,13 @@ namespace Winjoshzeld
                 if(item==null) list.UnselectAll();
                 else if(!item.IsSelected) list.SelectedItem=item.Content;
             };
-            list.ContextMenu=context;
-            list.ContextMenuOpening+=delegate { Menu(); };
+            list.ContextMenu=new ContextMenu();
+            list.ContextMenuOpening+=delegate(object sender,ContextMenuEventArgs e) {
+                e.Handled=true;
+                if(loading||busy)return;
+                var anchor=list.ItemContainerGenerator.ContainerFromItem(list.SelectedItem) as FrameworkElement;
+                ShowNativeMenu(Menu(),anchor??list,e);
+            };
             return list;
         }
         void UpdatePreview()
@@ -589,16 +605,13 @@ namespace Winjoshzeld
             else if(Prefs.NewWindow) App.NewFolderWindow(item.Path); else OpenHere(item.Path);
         }
 
-        void Command(string caption,string key,Action action,bool enabled)
+        internal TaskMenu Menu()
         {
-            var item=new MenuItem { Header=caption,InputGestureText=key,IsEnabled=enabled };
-            item.Click+=delegate { action(); };
-            context.Items.Add(item);
-        }
-        void Menu()
-        {
-            context.Items.Clear();
-            if(loading||busy)return;
+            var context=new TaskMenu();
+            Action<string,string,Action,bool> Command=delegate(string caption,string key,Action action,bool enabled){
+                if(enabled)context.Add(caption+(key.Length==0?"":"\t"+key),MenuGlyph(caption),action);
+            };
+            if(loading||busy)return context;
             var entry=list.SelectedItem as Entry;
             if(entry!=null) {
                 Command("Abrir","Enter",OpenSelected,true);
@@ -606,21 +619,95 @@ namespace Winjoshzeld
                     if(Prefs.NewWindow) OpenHere(entry.Path); else App.NewFolderWindow(entry.Path);
                 },true);
                 Command("Copiar caminho","",delegate { try { Clipboard.SetText(entry.Path); } catch(Exception err) { App.Report(err.Message); } },true);
-                context.Items.Add(new Separator());
                 if(current!=null) {
+                    context.Separator();
                     Command("Copiar","Ctrl+C",delegate { Copy(false); },true);
                     Command("Recortar","Ctrl+X",delegate { Copy(true); },true);
                     Command("Renomear","F2",Rename,list.SelectedItems.Count==1);
                     Command("Excluir","Del",Recycle,true);
                 }
-                context.Items.Add(new Separator());
+                context.Separator();
             }
             if(current!=null) {
                 Command("Nova pasta","Ctrl+Shift+N",delegate { NameDialog(null); },true);
                 Command("Colar","Ctrl+V",Paste,true);
             }
             Command("Atualizar","F5",Reload,true);
-            Command(hidden?"Ocultar itens ocultos":"Mostrar itens ocultos","Ctrl+H",ToggleHidden,true);
+            if(current!=null)Command(hidden?"Ocultar itens ocultos":"Mostrar itens ocultos","Ctrl+H",ToggleHidden,true);
+            context.Separator();
+            if(entry==null&&current==null)Command("Configurações avançadas do sistema","",AdvancedProperties,true);
+            Command("Propriedades","Alt+Enter",Properties,true);
+            return context;
+        }
+        static string MenuGlyph(string caption)
+        {
+            switch(caption){
+                case "Abrir": return "\uE8E5";
+                case "Abrir aqui": case "Abrir em nova janela": return "\uE8B7";
+                case "Copiar caminho": return "\uE8C8";
+                case "Copiar": return "\uE8C8";
+                case "Recortar": return "\uE8C6";
+                case "Renomear": return "\uE8AC";
+                case "Excluir": return "\uE74D";
+                case "Nova pasta": return "\uE8B7";
+                case "Colar": return "\uE77F";
+                case "Atualizar": return "\uE72C";
+                case "Propriedades": return "\uE946";
+                default: return "\uE7C3";
+            }
+        }
+        void ShowNativeMenu(TaskMenu menu,FrameworkElement origin,ContextMenuEventArgs e)
+        {
+            if(e.CursorLeft==-1 && e.CursorTop==-1)menu.ShowAt(this,origin);
+            else menu.ShowAtPointer(this);
+        }
+        void AttachPlaceMenu(Button button,string path)
+        {
+            button.ContextMenu=new ContextMenu();
+            button.PreviewKeyDown+=delegate(object sender,KeyEventArgs e){
+                if(Keyboard.Modifiers==ModifierKeys.Alt && (e.Key==Key.System?e.SystemKey:e.Key)==Key.Enter){
+                    e.Handled=true;
+                    PlaceProperties(path);
+                }
+            };
+            button.ContextMenuOpening+=delegate(object sender,ContextMenuEventArgs e){
+                e.Handled=true;
+                var menu=new TaskMenu();
+                menu.Add("Abrir\tEnter","\uE8E5",delegate{Navigate(path,0);});
+                menu.Separator();
+                if(path==null||path==Computer)menu.Add("Configurações avançadas do sistema","\uE713",AdvancedProperties);
+                menu.Add("Propriedades\tAlt+Enter","\uE946",delegate{PlaceProperties(path);});
+                ShowNativeMenu(menu,button,e);
+            };
+        }
+        void PlaceProperties(string path){
+            if(path==null||path==Computer)OpenSystemProperties();
+            else OpenProperties(path);
+        }
+        void Properties()
+        {
+            var entry=list.SelectedItem as Entry;
+            if(entry!=null)OpenProperties(entry.Path);
+            else if(current!=null)OpenProperties(current);
+            else OpenSystemProperties();
+        }
+        void OpenProperties(string path)
+        {
+            try{
+                if(!File.Exists(path)&&!Directory.Exists(path))throw new IOException("O item não está disponível.");
+                var owner=new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                if(!SHObjectProperties(owner,2,path,null))throw new IOException("O Windows não conseguiu abrir as propriedades.");
+            }catch(Exception err){App.Report(err.Message);}
+        }
+        static void OpenSystemProperties()
+        {
+            try{Process.Start(new ProcessStartInfo("ms-settings:about"){UseShellExecute=true});}
+            catch{AdvancedProperties();}
+        }
+        static void AdvancedProperties()
+        {
+            try{Process.Start(System.IO.Path.Combine(Environment.SystemDirectory,"SystemPropertiesAdvanced.exe"));}
+            catch(Exception err){App.Report(err.Message);}
         }
         void Rename()
         {
@@ -744,6 +831,10 @@ namespace Winjoshzeld
             else if(mods==ModifierKeys.Alt && key==Key.Right) History(1);
             else if(mods==ModifierKeys.Alt && key==Key.Up) ParentFolder();
             else if(mods==ModifierKeys.Alt && key==Key.P) TogglePane();
+            else if(mods==ModifierKeys.Alt && key==Key.Enter) {
+                if(crumbs.IsKeyboardFocusWithin || places.Values.Any(b=>b.IsKeyboardFocusWithin))return;
+                if(systemButton.IsKeyboardFocusWithin)OpenSystemProperties();else Properties();
+            }
             else if(mods==ModifierKeys.Control && key==Key.H) ToggleHidden();
             else if(mods==ModifierKeys.Control && key==Key.N) App.NewFolderWindow(LocationKey);
             else if(mods==(ModifierKeys.Control|ModifierKeys.Shift) && key==Key.N) NameDialog(null);

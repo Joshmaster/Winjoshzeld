@@ -16,7 +16,7 @@ namespace Winjoshzeld {
     [DllImport("uxtheme.dll",EntryPoint="#135")] static extern int SetPreferredAppMode(int mode);
     [DllImport("uxtheme.dll",EntryPoint="#136")] static extern void FlushMenuThemes();
     static bool dark;
-    static void FollowWindows(){
+    internal static void FollowWindows(){
         if(Environment.OSVersion.Version.Build<22000)return;
         try{
             bool requested=!SystemParameters.HighContrast&&Equals(Machine.Read(Machine.Cv+@"Themes\Personalize","AppsUseLightTheme"),0);
@@ -75,10 +75,20 @@ namespace Winjoshzeld {
         return bmp;
     }
     public void Show(Window window,FrameworkElement origin,IntPtr target){
+        var p=origin.PointToScreen(new Point(origin.ActualWidth/2,0));
+        ShowCore(window,(int)Math.Round(p.X),(int)Math.Round(p.Y-6*TaskDock.Scale),target,true);
+    }
+    public void ShowAtPointer(Window window){
+        var p=System.Windows.Forms.Cursor.Position;
+        ShowCore(window,p.X,p.Y,IntPtr.Zero,false);
+    }
+    public void ShowAt(Window window,FrameworkElement origin){
+        var p=origin.PointToScreen(new Point(12,Math.Min(origin.ActualHeight,24)));
+        ShowCore(window,(int)Math.Round(p.X),(int)Math.Round(p.Y),IntPtr.Zero,false);
+    }
+    void ShowCore(Window window,int x,int y,IntPtr target,bool taskbar){
         FollowWindows();
         var owner=new WindowInteropHelper(window).Handle;
-        var p=origin.PointToScreen(new Point(origin.ActualWidth/2,0));
-        int x=(int)Math.Round(p.X),y=(int)Math.Round(p.Y-6*TaskDock.Scale);
         if(target!=IntPtr.Zero && (Keyboard.Modifiers&ModifierKeys.Shift)!=0){
             var system=GetSystemMenu(target,false);
             if(system!=IntPtr.Zero){
@@ -105,7 +115,7 @@ namespace Winjoshzeld {
                 }
             }
             SetForegroundWindow(owner);
-            int chosen=TrackPopupMenuEx(menu,0x126,x,y,owner,IntPtr.Zero);
+            int chosen=TrackPopupMenuEx(menu,taskbar?0x126u:0x102u,x,y,owner,IntPtr.Zero);
             if(chosen>0&&chosen<=Actions.Count)Actions[chosen-1].Run();
         }catch(Exception error){App.Report(error.Message);}
         finally{

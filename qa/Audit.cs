@@ -196,10 +196,14 @@ internal static class Audit {
     Select(list,"a.txt");Click(w,"Copiar");
     Select(list,"Destino");Call(w,"OpenSelected");Ready(w);
     var other=Application.Current.Windows.OfType<Files>().First(x=>x!=w);Ready(other);Check(Field<string>(other,"current")==dst,"nova janela");other.Close();
-    Action<string> context=delegate(string action){Call(w,"Menu");Menu(Field<ContextMenu>(w,"context").Items.OfType<MenuItem>().First(x=>x.Header.ToString()==action));Ready(w);};
-    context("Copiar caminho");Check(last==dst,"copiar caminho");context("Abrir aqui");Check(Field<string>(w,"current")==dst,"abrir aqui");
+    Action<string> context=delegate(string action){w.Menu().Actions.Single(x=>x!=null && x.Name.Split('\t')[0]==action).Run();Ready(w);};
+    context("Copiar caminho");Check(last==dst,"copiar caminho");
+    context("Propriedades");Check(last=="properties:"+dst,"propriedades do item");
+    context("Abrir aqui");Check(Field<string>(w,"current")==dst,"abrir aqui");
     Click(w,"Colar");Ready(w);Check(File.Exists(Path.Combine(dst,"a.txt"))&&File.Exists(src),"copiar colar");
-    Select(list,"a.txt");Click(w,"Excluir");Ready(w);Check(list.Items.Count==0,"excluir simulado");
+    Select(list,"a.txt");context("Propriedades");Check(last=="properties:"+Path.Combine(dst,"a.txt"),"propriedades de arquivo");
+    Click(w,"Excluir");Ready(w);Check(list.Items.Count==0,"excluir simulado");
+    context("Propriedades");Check(last=="properties:"+dst,"propriedades da pasta atual");
     Click(w,"←");Ready(w);Check(Field<string>(w,"current")==dir,"voltar");
     Select(list,"a.txt");context("Recortar");Click(w,"→");Ready(w);Check(Field<string>(w,"current")==dst,"avançar");
     context("Colar");Check(File.Exists(Path.Combine(dst,"a.txt"))&&!File.Exists(src),"mover");
@@ -220,7 +224,15 @@ internal static class Audit {
     var roots=Field<Dictionary<string,Button>>(w,"places");
     Click(roots["shell:MyComputerFolder"]);Ready(w);
     Check(Field<bool>(w,"computer")&&w.Title.StartsWith("Este Computador"),"Este Computador");
-    Check(!Find(w,"+ Pasta").IsEnabled&&!Find(w,"Colar").IsEnabled,"unidades protegidas contra edição");
+    last=null;context("Propriedades");Check(last=="ms-settings:about","propriedades de Este Computador");
+    context("Configurações avançadas do sistema");Check(last=="advanced","propriedades avançadas");
+    list.SelectedIndex=0;
+    Check(Find(w,"Propriedades do sistema").IsVisible,"botão de propriedades visível");
+    Click(w,"Propriedades do sistema");Check(last=="ms-settings:about","sistema com unidade selecionada");
+    context("Propriedades");Check(last.StartsWith("properties:"),"propriedades da unidade");
+    list.UnselectAll();
+    Func<bool> protectedView=()=>new[]{"create","paste","rename","delete","cut"}.All(id=>!Field<Button>(w,id).IsVisible&&!Field<Button>(w,id).IsEnabled);
+    Check(protectedView(),"unidades protegidas contra edição");
     Check(list.Items.Count>=DriveInfo.GetDrives().Length,"unidades detectadas");
     Click(w,"←");Ready(w);Check(Field<string>(w,"current")==dir,"histórico de Este Computador");
     Click(w,"→");Ready(w);Check(Field<bool>(w,"computer"),"retorno a Este Computador");
@@ -231,7 +243,8 @@ internal static class Audit {
         Click(pair.Value);Ready(w);Check((Field<string>(w,"current")??"")==pair.Key,"local "+Label(pair.Value));
     }
     Click(Field<Dictionary<string,Button>>(w,"places")[""]);Ready(w);
-    Check(!Find(w,"+ Pasta").IsEnabled&&!Find(w,"Colar").IsEnabled,"início sem alterações");
+    last=null;context("Propriedades");Check(last=="ms-settings:about","propriedades no início");
+    Check(protectedView(),"início sem alterações");
  }
  public static ContextMenu Overflow;
  static void DockTest(){
