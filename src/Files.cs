@@ -31,7 +31,8 @@ namespace Winjoshzeld
             public string Kind { get; set; }
             public string Modified { get { return Date == default(DateTime) ? "" : Date.ToString("dd/MM/yyyy  HH:mm"); } }
             public string Size { get { return Bytes < 0 ? "" : FormatSize(Bytes); } }
-            public ImageSource Glyph { get { try { return UI.Icon(Path,16); } catch { return null; } } }
+            public bool VirtualDrive;
+            public ImageSource Glyph { get { try { return VirtualDrive?null:UI.Icon(Path,16); } catch { return null; } } }
         }
 
         static string FormatSize(long n)
@@ -45,6 +46,14 @@ namespace Winjoshzeld
 
         readonly Stack<string> back = new Stack<string>(), forward = new Stack<string>();
         readonly List<Entry> home = new List<Entry>();
+        const string Computer="shell:MyComputerFolder";
+        bool computer;
+        string LocationKey {get{return computer?Computer:current;}}
+        readonly List<Entry> disks=new List<Entry>();
+        readonly StackPanel driveList=new StackPanel();
+        readonly DispatcherTimer checkDrives=new DispatcherTimer{Interval=TimeSpan.FromSeconds(3)};
+        [DllImport("kernel32")] static extern uint GetLogicalDrives();
+        uint driveMask;
         readonly ListBox list = new ListBox();
         readonly StackPanel crumbs = new StackPanel { Orientation=Orientation.Horizontal };
         readonly ScrollViewer trail = new ScrollViewer { VerticalScrollBarVisibility=ScrollBarVisibility.Disabled, HorizontalScrollBarVisibility=ScrollBarVisibility.Hidden };
@@ -101,8 +110,9 @@ namespace Winjoshzeld
             SizeChanged+=delegate { ResizeView(); };
             PreviewKeyDown+=Keys;
             refresh.Tick+=delegate { refresh.Stop(); if(!busy) Reload(); };
-            Closed+=delegate { closed=true; ++request; StopWatching(); if(cancel!=null) cancel.Cancel(); };
-            Loaded+=delegate { ResizeView(); Navigate(path,0); };
+            checkDrives.Tick+=delegate { if(!loading&&!busy&&GetLogicalDrives()!=driveMask)RefreshDrives(); };
+            Closed+=delegate { closed=true; ++request; checkDrives.Stop(); StopWatching(); if(cancel!=null) cancel.Cancel(); };
+            Loaded+=delegate { ResizeView(); Navigate(path,0);checkDrives.Start(); };
         }
 
         static void Dock(DockPanel parent, UIElement child, Dock edge)
@@ -157,8 +167,9 @@ namespace Winjoshzeld
             address.KeyDown+=delegate(object sender,KeyEventArgs e){
                 if(e.Key==Key.Enter) {
                     string dest=Environment.ExpandEnvironmentVariables(address.Text.Trim().Trim('"'));
+                    if(String.Equals(dest,"Este Computador",StringComparison.OrdinalIgnoreCase)||String.Equals(dest,"Meu Computador",StringComparison.OrdinalIgnoreCase))dest=Computer;
                     try {
-                        if(dest.Length!=0 && !System.IO.Path.IsPathRooted(dest) && current!=null) dest=System.IO.Path.Combine(current,dest);
+                        if(dest!=Computer&&dest.Length!=0 && !System.IO.Path.IsPathRooted(dest) && current!=null) dest=System.IO.Path.Combine(current,dest);
                         if(File.Exists(dest)) Launch(dest); else Navigate(dest,0);
                     } catch(Exception err) { App.Report(err.Message); }
                     e.Handled=true;
@@ -175,7 +186,7 @@ namespace Winjoshzeld
         void EditAddress()
         {
             trail.Visibility=Visibility.Collapsed; address.Visibility=Visibility.Visible;
-            address.Text=current??""; address.Focus(); address.SelectAll();
+            address.Text=computer?"Este Computador":current??""; address.Focus(); address.SelectAll();
         }
         void EndEdit() { address.Visibility=Visibility.Collapsed; trail.Visibility=Visibility.Visible; }
 
@@ -184,7 +195,7 @@ namespace Winjoshzeld
             var b=ActionButton(name,path??"Início",delegate { Navigate(path,0); });
             b.Background=Brushes.Transparent; b.BorderThickness=new Thickness(0);
             b.Padding=new Thickness(4,2,4,2);
-            if(path==current) b.Foreground=UI.Gold;
+            if(path==LocationKey) b.Foreground=UI.Gold;
             crumbs.Children.Add(b);
         }
         void UpdatePath()
@@ -192,6 +203,10 @@ namespace Winjoshzeld
             EndEdit();
             crumbs.Children.Clear();
             Breadcrumb("Início",null);
+            if(computer||current!=null){
+                crumbs.Children.Add(UI.Text("›",16));
+                Breadcrumb("Este Computador",Computer);
+            }
             var nodes=new Stack<DirectoryInfo>();
             if(current!=null) for(var d=new DirectoryInfo(current); d!=null; d=d.Parent) nodes.Push(d);
             foreach(var part in nodes) {
@@ -200,9 +215,9 @@ namespace Winjoshzeld
                 Breadcrumb(part.Name,part.FullName);
             }
             Dispatcher.BeginInvoke(new Action(trail.ScrollToRightEnd),DispatcherPriority.Loaded);
-            prev.IsEnabled=back.Count>0; next.IsEnabled=forward.Count>0; up.IsEnabled=current!=null;
-            Title=(current==null?"Início":new DirectoryInfo(current).Name)+"  ·  Winjoshzeld";
-            foreach(var kv in places) kv.Value.Foreground=String.Equals(kv.Key,current??"",StringComparison.OrdinalIgnoreCase)?UI.Accent:UI.Fg;
+            prev.IsEnabled=back.Count>0; next.IsEnabled=forward.Count>0; up.IsEnabled=LocationKey!=null;
+            Title=(computer?"Este Computador":current==null?"Início":new DirectoryInfo(current).Name)+"  ·  Winjoshzeld";
+            foreach(var kv in places) kv.Value.Foreground=String.Equals(kv.Key,LocationKey??"",StringComparison.OrdinalIgnoreCase)?UI.Accent:UI.Fg;
         }
 
         WrapPanel Toolbar()
@@ -242,13 +257,15 @@ namespace Winjoshzeld
             if(pane.IsVisible) UpdatePreview();
         }
 
-        void Place(StackPanel stack,string caption,string path)
+        void Place(StackPanel stack,string caption,string path,string glyph=null,string kind="Pasta",long available=-1)
         {
             if(path!=null && (path.Length==0 || places.ContainsKey(path))) return;
-            var b=ActionButton(caption,path??"Início",delegate { Navigate(path,0); });
+            var b=ActionButton(caption,path==Computer?"Este Computador":path??"Início",delegate { Navigate(path,0); });
             var content=new StackPanel { Orientation=Orientation.Horizontal };
             var icon=new Image { Width=16, Height=16, Margin=new Thickness(0,0,10,0) };
-            if(path!=null) { try { icon.Source=UI.Icon(path,16); } catch {} }
+            if(glyph!=null){
+                var symbol=UI.Glyph(glyph,16);symbol.Foreground=UI.Accent;symbol.Margin=new Thickness(0,0,10,0);content.Children.Add(symbol);
+            }else if(path!=null) { try { icon.Source=UI.Icon(path,16); } catch {} }
             if(icon.Source!=null) content.Children.Add(icon);
             content.Children.Add(new TextBlock { Text=caption, Width=124,TextTrimming=TextTrimming.CharacterEllipsis });
             b.Content=content;
@@ -256,7 +273,11 @@ namespace Winjoshzeld
             b.Background=Brushes.Transparent; b.BorderThickness=new Thickness(0);
             places[path??""]=b;
             stack.Children.Add(b);
-            if(path!=null) home.Add(new Entry { Name=caption, Path=path, Folder=true, Kind="Pasta", Bytes=-1 });
+            if(path!=null&&path!=Computer){
+                var e=new Entry { Name=caption, Path=path, Folder=true, Kind=kind, Bytes=available,VirtualDrive=glyph!=null };
+                if(stack==driveList)disks.Add(e);
+                home.Add(e);
+            }
         }
         void Subtitle(StackPanel stack,string caption)
         {
@@ -269,7 +290,8 @@ namespace Winjoshzeld
             panel.Width=198; panel.Padding=new Thickness(5,7,5,10); panel.Margin=new Thickness(0,0,9,0);
             var stack=new StackPanel();
             panel.Child=new ScrollViewer { Content=stack, VerticalScrollBarVisibility=ScrollBarVisibility.Auto, HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled };
-            Place(stack,"⌂    Início",null);
+            Place(stack,"Início",null,"\uE80F");
+            Place(stack,"Este Computador",Computer,"\uE7F4");
             Subtitle(stack,"ACESSO RÁPIDO");
             Place(stack,"Área de Trabalho",Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
             Place(stack,"Downloads",Downloads());
@@ -280,21 +302,51 @@ namespace Winjoshzeld
             var cloud=Environment.GetEnvironmentVariable("OneDrive");
             if(!String.IsNullOrEmpty(cloud)) Place(stack,"OneDrive",cloud);
             Subtitle(stack,"UNIDADES");
+            stack.Children.Add(driveList);
+            RefreshDrives();
+            return panel;
+        }
+        static IEnumerable<string> KnownDrives(){
+            var letters=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach(string path in new[]{@"Network",@"Software\Microsoft\Windows\CurrentVersion\Explorer\MountPoints2"}){
+                try{
+                    using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(path)){
+                        if(key!=null)foreach(var item in key.GetSubKeyNames()){
+                            string letter=item.ToUpperInvariant();
+                            if(letter.Length==1&&letter[0]>='A'&&letter[0]<='Z')letters.Add(letter+":\\");
+                        }
+                    }
+                }catch(System.Security.SecurityException){}catch(UnauthorizedAccessException){}
+            }
+            return letters.OrderBy(s=>s);
+        }
+        void RefreshDrives(){
+            driveMask=GetLogicalDrives();
+            foreach(var old in disks){home.Remove(old);places.Remove(old.Path);}
+            disks.Clear();driveList.Children.Clear();
             foreach(var drive in DriveInfo.GetDrives()) {
                 string caption=drive.Name;
                 try {
                     if(drive.DriveType==DriveType.Fixed && drive.IsReady) {
                         caption=(String.IsNullOrEmpty(drive.VolumeLabel)?"Disco local":drive.VolumeLabel)+" ("+drive.Name.Substring(0,2)+")";
-                        Place(stack,caption,drive.Name);
-                        if(drive.TotalSize>0) stack.Children.Add(new ProgressBar { Height=3, Margin=new Thickness(12,1,13,7),
+                        Place(driveList,caption,drive.Name,null,"Disco local",drive.AvailableFreeSpace);
+                        if(drive.TotalSize>0) driveList.Children.Add(new ProgressBar { Height=3, Margin=new Thickness(12,1,13,7),
                             Maximum=100,Value=100.0*(1.0-drive.AvailableFreeSpace/(double)drive.TotalSize),
                             Foreground=UI.Accent,Background=UI.Line,BorderThickness=new Thickness(0),ToolTip=FormatSize(drive.AvailableFreeSpace)+" disponíveis" });
                         continue;
                     }
                 } catch {}
-                Place(stack,caption,drive.Name);
+                bool network=drive.DriveType==DriveType.Network;
+                Place(driveList,(network?"Rede (":"Unidade (")+drive.Name.Substring(0,2)+")",drive.Name,
+                    network?"\uE968":"\uEDA2",network?"Rede":"Unidade");
             }
-            return panel;
+            foreach(var root in KnownDrives())if(!places.ContainsKey(root)){
+                Place(driveList,root.Substring(0,2)+"  ·  Desconectada",root,"\uE8CD","Desconectada");
+                places[root].ToolTip="Esta unidade não está montada. Clique para tentar novamente.";
+                places[root].Opacity=.74;
+            }
+            if(IsLoaded&&current==null&&!loading){rows=computer?disks:home;Filter();}
+            if(IsLoaded&&!address.IsKeyboardFocusWithin)UpdatePath();
         }
 
         [DllImport("shell32.dll")]
@@ -443,11 +495,12 @@ namespace Winjoshzeld
         }
         void ParentFolder()
         {
+            if(computer){Navigate(null,0);return;}
             if(current==null) return;
             var parent=Directory.GetParent(current);
-            Navigate(parent==null?null:parent.FullName,0);
+            Navigate(parent==null?Computer:parent.FullName,0);
         }
-        void Reload() { if(!loading && !closed) Navigate(current,0); }
+        void Reload() { if(!loading && !closed) {RefreshDrives();Navigate(LocationKey,0);} }
         static List<Entry> Enumerate(string dir,bool includeHidden,CancellationToken token)
         {
             var result=new List<Entry>();
@@ -472,17 +525,19 @@ namespace Winjoshzeld
             // enumeration. Keep the old rows painted until the new rows arrive.
             loading=true; Commands();status.ToolTip=null;status.Text="Carregando…"; refresh.Stop(); list.IsHitTestVisible=false;
             try {
-                dest=String.IsNullOrWhiteSpace(dest)?null:new DirectoryInfo(dest).FullName;
+                if(String.Equals(dest,"Este Computador",StringComparison.OrdinalIgnoreCase)||String.Equals(dest,"Meu Computador",StringComparison.OrdinalIgnoreCase))dest=Computer;
+                bool pc=dest==Computer;
+                if(!pc)dest=String.IsNullOrWhiteSpace(dest)?null:new DirectoryInfo(dest).FullName;
                 var includeHidden=hidden;
-                var result=dest==null?home:await Task.Run(()=>Enumerate(dest,includeHidden,token),token);
+                var result=pc?disks:dest==null?home:await Task.Run(()=>Enumerate(dest,includeHidden,token),token);
                 if(id!=request) return;
-                bool changing=dest!=current;
+                bool changing=dest!=LocationKey;
                 bool animate=changing&&(current!=null||rows.Count>0);
                 if(changing) {
-                    if(direction==0) { if(rows.Count>0 || current!=null) back.Push(current); forward.Clear(); }
-                    if(direction<0) { back.Pop(); forward.Push(current); }
-                    if(direction>0) { forward.Pop(); back.Push(current); }
-                    current=dest; filter.Clear(); list.UnselectAll();
+                    if(direction==0) { if(rows.Count>0 || LocationKey!=null) back.Push(LocationKey); forward.Clear(); }
+                    if(direction<0) { back.Pop(); forward.Push(LocationKey); }
+                    if(direction>0) { forward.Pop(); back.Push(LocationKey); }
+                    computer=pc;current=pc?null:dest; filter.Clear(); list.UnselectAll();
                 }
                 rows=result; loading=false;
                 UpdatePath(); Filter(); Watch();
@@ -491,7 +546,7 @@ namespace Winjoshzeld
             } catch(OperationCanceledException) {}
             catch(Exception err) {
                 if(id!=request) return;
-                if(current==null) { rows=home; UpdatePath(); Filter(); }
+                if(current==null) { rows=computer?disks:home; UpdatePath(); Filter(); }
                 status.Text="Não foi possível abrir. "+err.Message;
                 status.ToolTip=err.Message;
             } finally { if(id==request) { list.IsHitTestVisible=true; loading=false;Commands(); } }
@@ -690,7 +745,7 @@ namespace Winjoshzeld
             else if(mods==ModifierKeys.Alt && key==Key.Up) ParentFolder();
             else if(mods==ModifierKeys.Alt && key==Key.P) TogglePane();
             else if(mods==ModifierKeys.Control && key==Key.H) ToggleHidden();
-            else if(mods==ModifierKeys.Control && key==Key.N) App.NewFolderWindow(current);
+            else if(mods==ModifierKeys.Control && key==Key.N) App.NewFolderWindow(LocationKey);
             else if(mods==(ModifierKeys.Control|ModifierKeys.Shift) && key==Key.N) NameDialog(null);
             else if(mods==ModifierKeys.Control && key==Key.C) Copy(false);
             else if(mods==ModifierKeys.Control && key==Key.X) Copy(true);

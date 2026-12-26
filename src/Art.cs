@@ -98,7 +98,7 @@ namespace Winjoshzeld {
             // During the short press, keep the large backdrop out of the critical
             // path. Sample the same clock so the next frame stays in phase.
             if(pressing&&w*h>400000&&ticks-lastDraw<TimeSpan.TicksPerMillisecond*120)return;
-            if(!bitmap.TryLock(new Duration(TimeSpan.Zero))){Skipped++;return;}
+            if(!bitmap.TryLock(new Duration(TimeSpan.FromMilliseconds(1)))){Skipped++;return;}
             lastDraw=ticks;
             try{
                 long phase=ticks*60*256/10000000;

@@ -26,7 +26,7 @@ namespace Winjoshzeld
         // Only retain strings and frozen icons, never apartment-bound COM objects.
         sealed class Entry
         {
-            public string Name, Id, Key, Category;
+            public string Name, Id, Key, Category, Target;
             public ImageSource Image;
             public int Index;
         }
@@ -122,7 +122,7 @@ namespace Winjoshzeld
                         if (String.IsNullOrWhiteSpace(name) || String.IsNullOrWhiteSpace(id)) continue;
                         if (launch != null)
                         {
-                            if (launch.Id != id || launch.Name != name) continue;
+                            if (launch.Id != id || (launch.Name != null && launch.Name != name)) continue;
                             item.GetType().InvokeMember("InvokeVerb", BindingFlags.InvokeMethod | BindingFlags.OptionalParamBinding,
                                 null, item, new object[] { Type.Missing });
                             return result;
@@ -131,7 +131,9 @@ namespace Winjoshzeld
                         if (id == "Microsoft.Windows.Explorer" || key.StartsWith("rustyfiles") ||
                             key.StartsWith("winjoshzeld") || key.StartsWith("uninstall ") ||
                             key.StartsWith("desinstalar ") || id.StartsWith("http", StringComparison.OrdinalIgnoreCase)) continue;
-                        result.Add(new Entry { Name=name, Key=key, Id=id, Category=CategoryOf(key), Index=i });
+                        string target=null;
+                        try{target=Call(item,"ExtendedProperty","System.Link.TargetParsingPath") as string;}catch{}
+                        result.Add(new Entry { Name=name, Key=key, Id=id, Category=CategoryOf(key), Index=i,Target=target });
                     }
                     catch (Exception) { if (launch != null) throw; }
                     finally { Release(item); }
@@ -143,6 +145,19 @@ namespace Winjoshzeld
         }
 
         static List<Entry> catalog;
+        internal static void StartPinned(string id){
+            Apps(new Entry{Id=id,Index=0,Name=null});
+        }
+        internal static BarPin MatchPin(BarPin pin){
+            if(pin==null||catalog==null)return pin;
+            var entry=catalog.FirstOrDefault(e=>String.Equals(e.Id,pin.Id,StringComparison.OrdinalIgnoreCase));
+            if(entry==null&&!String.IsNullOrEmpty(pin.Exe)){
+                var matches=catalog.Where(e=>String.Equals(e.Target,pin.Exe,StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+                if(matches.Length==1)entry=matches[0];
+            }
+            if(entry==null)return pin;
+            return new BarPin{Name=entry.Name,Id=entry.Id,Exe=pin.Exe,Icon=entry.Image};
+        }
         static DateTime refreshed;
         static bool pending;
         static event Action Updated;
@@ -460,7 +475,7 @@ namespace Winjoshzeld
                     lift.BeginAnimation(TranslateTransform.YProperty,UI.Timed(new DoubleAnimation(0,TimeSpan.FromMilliseconds(120))));
             };
             var popup = UI.Menu();
-            var pin=new MenuItem { Header=pinned.Contains(e) ? "Desafixar do Iniciar" : "Fixar no Iniciar" };
+            var pin=new MenuItem { Header=pinned.Contains(e) ? "Desafixar do Iniciar" : "Fixar no Iniciar", Icon=UI.Glyph("\uE80F",16) };
             pin.Click+=delegate {
                 var ids=pinned.Select(a=>a.Id).ToList();
                 if (!ids.Remove(e.Id)) ids.Add(e.Id);
@@ -468,6 +483,19 @@ namespace Winjoshzeld
                 catch(Exception problem) { App.Report(problem.Message); }
             };
             popup.Items.Add(pin);
+            if(e!=files){
+                var target=new BarPin{Id=e.Id,Exe=e.Target,Name=e.Name,Icon=e.Image};
+                var bar=new MenuItem();
+                Action refresh=delegate{
+                    bool fixedHere=BarPins.Find(target)!=null;
+                    bar.Header=fixedHere?"Desafixar da barra de tarefas":"Fixar na barra de tarefas";
+                    bar.Icon=UI.Glyph(fixedHere?"\uE77A":"\uE718",16);
+                };
+                refresh();
+                popup.Opened+=delegate{refresh();};
+                bar.Click+=delegate{BarPins.Toggle(target);refresh();};
+                popup.Items.Add(bar);
+            }
             b.ContextMenu=popup;
             return b;
         }

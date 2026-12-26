@@ -25,9 +25,9 @@ No **Zonai**, um olho verde pulsa entre círculos de runas douradas. No **Sheika
 
 ### Na área de trabalho
 
-- **Barra de tarefas** · Os ícones se elevam ao passar o mouse. Use a barra em uma tela ou em todos os monitores.
+- **Barra de tarefas** · Clique com o botão direito em um aplicativo e selecione **Fixar na barra de tarefas**. O atalho permanece na barra do Winjoshzeld mesmo depois de fechar a janela.
 - **Iniciar** · Encontre um aplicativo pela busca, navegue por categoria ou fixe seus favoritos.
-- **Arquivos** · Abra pastas na mesma janela e visualize o conteúdo no painel lateral.
+- **Arquivos** · Acesse suas unidades em **Este Computador**, abra pastas na mesma janela e visualize o conteúdo no painel lateral.
 - **Controles rápidos** · Ajuste o volume e acesse as opções de rede direto da barra.
 
 ### Primeiros passos

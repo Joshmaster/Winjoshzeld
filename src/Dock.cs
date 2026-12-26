@@ -38,24 +38,39 @@ namespace Winjoshzeld {
     [StructLayout(LayoutKind.Sequential)] struct Bounds{public int l,t,r,b;}
     static readonly List<TaskDock> bars=new List<TaskDock>();
     static readonly HashSet<IntPtr> hidden=new HashSet<IntPtr>();
+    delegate void EventHandlerWin(IntPtr hook,uint type,IntPtr hwnd,int objectId,int childId,uint thread,uint stamp);
+    [DllImport("user32")] static extern IntPtr SetWinEventHook(uint min,uint max,IntPtr module,EventHandlerWin callback,uint process,uint thread,uint flags);
+    [DllImport("user32")] static extern bool UnhookWinEvent(IntPtr hook);
+    static readonly EventHandlerWin onBarShown=BarShown;
+    static IntPtr visibilityHook;
+    static void BarShown(IntPtr hook,uint type,IntPtr hwnd,int objectId,int childId,uint thread,uint stamp){
+        if(hook!=visibilityHook||!replacing||objectId!=0||childId!=0||hwnd==IntPtr.Zero)return;
+        string name=Class(hwnd);
+        if(Tray(name)&&(Prefs.Multi||name=="Shell_TrayWnd")&&IsWindowVisible(hwnd)){
+            hidden.Add(hwnd);ShowWindowAsync(hwnd,0);
+        }
+    }
     static readonly DispatcherTimer timer=new DispatcherTimer{ Interval=TimeSpan.FromMilliseconds(480) };
     static string monitors;
     static IntPtr active;
-    static DateTime reveal;
     static bool replacing,clearing;
     static TaskDock(){timer.Tick+=delegate{Update();};}
     public static double Scale{get{using(var g=System.Drawing.Graphics.FromHwnd(IntPtr.Zero))return g.DpiX/96.0;}}
     static string LayoutKey(){return string.Join(";",Screen.AllScreens.Select(m=>m.DeviceName+m.Bounds.ToString()));}
     public static void Start(){
-        bool keepHidden=replacing&&Prefs.Replace&&monitors==LayoutKey()&&
-            bars.Count==Screen.AllScreens.Count(m=>Prefs.Multi||m.Primary);
+        bool keepHidden=replacing&&Prefs.Replace;
         var previous=keepHidden?bars.ToArray():new TaskDock[0];
         if(keepHidden){
             foreach(var b in previous) b.HideShortcuts();
             bars.Clear();
         }else Clear(true);
         monitors=LayoutKey();replacing=Prefs.Replace;
-        reveal=DateTime.MinValue;
+        if(replacing){
+            if(!Prefs.Multi)foreach(var h in hidden.Where(h=>Class(h)=="Shell_SecondaryTrayWnd").ToArray()){
+                hidden.Remove(h);ShowWindowAsync(h,8);
+            }
+            if(visibilityHook==IntPtr.Zero)visibilityHook=SetWinEventHook(0x8002,0x8002,IntPtr.Zero,onBarShown,0,0,2);
+        }
         foreach(var m in Screen.AllScreens){
             if(!Prefs.Multi&&!m.Primary)continue;
             var w=new TaskDock(m);bars.Add(w);w.Show();
@@ -91,7 +106,9 @@ namespace Winjoshzeld {
     }
     public static void Stop(){Clear(true);}
     static void Clear(bool restore){
-        timer.Stop();if(restore)Restore();
+        timer.Stop();replacing=false;
+        if(visibilityHook!=IntPtr.Zero){UnhookWinEvent(visibilityHook);visibilityHook=IntPtr.Zero;}
+        if(restore)Restore();
         clearing=true;
         try{foreach(var b in bars.ToArray())b.Close();}finally{bars.Clear();clearing=false;}
     }
@@ -100,7 +117,7 @@ namespace Winjoshzeld {
     static void Update(){
         if(monitors!=LayoutKey()){Start();return;}
         var windows=new Dictionary<IntPtr,string>(); active=GetForegroundWindow();
-        bool native=DateTime.UtcNow<reveal,selecting=false;
+        bool selecting=false;
         EnumWindows(delegate(IntPtr h,IntPtr ignored){
             if(!IsWindowVisible(h))return true;
             string c=Class(h);
@@ -109,7 +126,7 @@ namespace Winjoshzeld {
                 return true;
             }
             if(Tray(c)){
-                if(replacing&&(!native||selecting)&&(Prefs.Multi||c=="Shell_TrayWnd")){hidden.Add(h);ShowWindowAsync(h,0);}
+                if(replacing&&(Prefs.Multi||c=="Shell_TrayWnd")){hidden.Add(h);ShowWindowAsync(h,0);}
                 return true;
             }
             if(c=="Progman"||c=="WorkerW"||c=="Windows.UI.Core.CoreWindow"||c=="XamlExplorerHostIslandWindow")return true;
@@ -125,14 +142,12 @@ namespace Winjoshzeld {
         // The selection overlay spans the desktop. It isn't a full-screen game
         // on just the foreground monitor. Leave both screens to Windows until
         // the user has selected a region or dismissed the overlay.
-        if(selecting)reveal=DateTime.MinValue;
-        else if(native)Restore();
         Bounds r;GetWindowRect(active,out r);
         var cls=Class(active);
         foreach(var w in bars){
             var b=w.screen.Bounds;
             bool game=r.l<=b.Left&&r.t<=b.Top&&r.r>=b.Right&&r.b>=b.Bottom&&cls!="Progman"&&cls!="WorkerW"&&!Tray(cls)&&cls!="Windows.UI.Core.CoreWindow";
-            if(selecting||game||native){if(w.IsVisible)w.Hide();continue;}
+            if(selecting||game){if(w.IsVisible)w.Hide();continue;}
             if(!w.IsVisible)w.Show();
             w.Refresh(windows);
         }
@@ -174,32 +189,123 @@ namespace Winjoshzeld {
         }
         using(var p=Process.GetProcessById(pid))return UI.Icon(p.MainModule.FileName,32);
     }
+
+    readonly Dictionary<IntPtr,BarPin> identities=new Dictionary<IntPtr,BarPin>();
+    readonly Dictionary<IntPtr,int> owners=new Dictionary<IntPtr,int>();
+    readonly Dictionary<IntPtr,BarPin> idle=new Dictionary<IntPtr,BarPin>();
+    bool menuOpen;
+    BarPin ResolvePin(IntPtr h){
+        BarPin result;
+        if(idle.TryGetValue(h,out result))return result;
+        return identities.TryGetValue(h,out result)?Launcher.MatchPin(result):null;
+    }
+    void ActivateItem(IntPtr h){
+        BarPin pin;
+        if(idle.TryGetValue(h,out pin))pin.Open();
+        else Pick(h);
+    }
+    internal TaskMenu BackgroundMenu(){
+        var menu=new TaskMenu();
+        menu.Add("Gerenciador de Tarefas","\uE9D9",delegate{Process.Start("taskmgr.exe");});
+        menu.Add("Configurações da barra de tarefas","\uE713",delegate{Process.Start("ms-settings:taskbar");});
+        return menu;
+    }
+    internal TaskMenu AppMenu(IntPtr h){
+        var menu=new TaskMenu();
+        bool open=!idle.ContainsKey(h);
+        var pin=ResolvePin(h);
+        if(pin!=null){
+            var current=BarPins.Find(pin);
+            var app=current??pin;
+            if(String.IsNullOrEmpty(app.Id)&&BarPin.LocalExe(app.Exe)){
+                try{
+                    var title=FileVersionInfo.GetVersionInfo(app.Exe).ProductName;
+                    if(!String.IsNullOrWhiteSpace(title))app.Name=title;
+                }catch{}
+            }
+            menu.Add(app.Name,"\uE8A5",app.Open,app.Image());
+            menu.Add(current==null?"Fixar na barra de tarefas":"Desafixar da barra de tarefas",
+                current==null?"\uE718":"\uE77A",delegate{BarPins.Toggle(app);});
+            if(open)menu.Separator();
+        }
+        if(open){
+            menu.Add("Fechar janela","\uE711",delegate{
+                int pid,expected;
+                if(owners.TryGetValue(h,out expected)&&GetWindowThreadProcessId(h,out pid)!=0&&pid==expected)
+                    TaskMenu.CloseWindow(h);
+            });
+        }
+        return menu;
+    }
+    void ShowMenu(TaskMenu menu,FrameworkElement anchor,IntPtr handle){
+        if(menuOpen)return;
+        try{menuOpen=true;menu.Show(this,anchor,handle);}
+        finally{menuOpen=false;}
+    }
     void Refresh(Dictionary<IntPtr,string> windows){
-        int max=Math.Max(1, (int)((screen.Bounds.Width/scale-baseWidth-10)/42));
-        bool more=windows.Count>max;
+        if(menuOpen)return;
+        foreach(var h in owners.Keys.Where(h=>!windows.ContainsKey(h)).ToArray()){
+            owners.Remove(h);identities.Remove(h);
+        }
+        foreach(var h in windows.Keys){
+            int pid,old;GetWindowThreadProcessId(h,out pid);
+            if(!owners.TryGetValue(h,out old)||old!=pid){
+                owners[h]=pid;identities[h]=BarPin.FromWindow(h);
+                Button stale;
+                if(buttons.TryGetValue(h,out stale)){tasks.Children.Remove(stale);buttons.Remove(h);}
+            }
+        }
+        var order=new List<IntPtr>();
+        var next=new Dictionary<IntPtr,BarPin>();
+        int index=0;
+        foreach(var pin in BarPins.Items){
+            var found=windows.Keys.FirstOrDefault(h=>!order.Contains(h)&&pin.Matches(identities[h]));
+            if(found==IntPtr.Zero){
+                found=new IntPtr(-100000-index);
+                next.Add(found,pin);
+            }
+            order.Add(found);index++;
+        }
+        foreach(var h in buttons.Keys.Where(h=>windows.ContainsKey(h)&&!order.Contains(h)))order.Add(h);
+        foreach(var h in windows.Keys)if(!order.Contains(h))order.Add(h);
+        int max=Math.Max(1,(int)((screen.Bounds.Width/scale-baseWidth-10)/42));
+        bool more=order.Count>max;
         if(more)max=Math.Max(1,max-1);
         overflow.Visibility=more?Visibility.Visible:Visibility.Collapsed;
         extra.Clear();
-        foreach(var h in buttons.Keys.Where(h=>!windows.ContainsKey(h)).Concat(buttons.Keys.Skip(max)).Distinct().ToArray()){
+        var visible=new HashSet<IntPtr>(order.Take(max));
+        foreach(var h in buttons.Keys.Where(h=>!visible.Contains(h)||(idle.ContainsKey(h)&&idle[h]!=next[h])).ToArray()){
             tasks.Children.Remove(buttons[h]);buttons.Remove(h);
         }
-        foreach(var kv in windows){
-            var h=kv.Key;
-            if(!buttons.ContainsKey(h)){
-                if(buttons.Count>=max){extra[h]=kv.Value;continue;}
+        idle.Clear();foreach(var pair in next)idle.Add(pair.Key,pair.Value);
+        int position=0;
+        foreach(var h in order){
+            bool closed=idle.ContainsKey(h);
+            string title=closed?idle[h].Name:windows[h];
+            if(!visible.Contains(h)){extra[h]=title;continue;}
+            Button item;
+            if(!buttons.TryGetValue(h,out item)){
                 ImageSource icon=null;
-                try{icon=WindowIcon(h);}catch{}
-                FrameworkElement view= icon==null?(FrameworkElement)UI.Glyph("\uE737",20):new Image{Source=icon,Height=24,Width=24};
-                var b=Item(view,kv.Value,delegate{Pick(h);},42,true);
-                tasks.Children.Add(b);buttons.Add(h,b);
+                try{icon=closed?idle[h].Image():WindowIcon(h);}catch{}
+                FrameworkElement view=icon==null?(FrameworkElement)UI.Glyph("\uE737",20):new Image{Source=icon,Height=24,Width=24};
+                item=Item(view,title,delegate{ActivateItem(h);},42,true);
+                item.MouseRightButtonUp+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
+                    e.Handled=true;ShowMenu(AppMenu(h),(Button)sender,closed?IntPtr.Zero:h);
+                };
+                buttons.Add(h,item);
             }
-            var item=buttons[h];
-            if((string)item.ToolTip!=kv.Value){
-                item.ToolTip=kv.Value;
-                System.Windows.Automation.AutomationProperties.SetName(item,kv.Value);
+            if(tasks.Children.IndexOf(item)!=position){
+                tasks.Children.Remove(item);tasks.Children.Insert(position,item);
+            }
+            position++;
+            if((string)item.ToolTip!=title){
+                item.ToolTip=title;
+                System.Windows.Automation.AutomationProperties.SetName(item,title);
             }
             item.Background=active==h?UI.Selection:Brushes.Transparent;
-            var mark=(Border)((Grid)item.Content).Children[2];mark.Width=active==h?23:6;mark.Background=active==h?UI.Accent:UI.Gold;
+            var mark=(Border)((Grid)item.Content).Children[2];
+            mark.Visibility=closed?Visibility.Collapsed:Visibility.Visible;
+            mark.Width=active==h?23:6;mark.Background=active==h?UI.Accent:UI.Gold;
         }
         string date=DateTime.Now.ToString("HH:mm\ndd/MM/yyyy");if(clock.Text!=date)clock.Text=date;
         double width=baseWidth+buttons.Count*42+(more?38:0);
@@ -305,14 +411,20 @@ namespace Winjoshzeld {
         overflow=Item(UI.Glyph("\uE712",17),"Outras janelas",delegate{
             var list=UI.Menu();list.PlacementTarget=overflow;list.Placement=System.Windows.Controls.Primitives.PlacementMode.Top;
             foreach(var kv in extra){
-                var h=kv.Key;var item=new MenuItem{Header=kv.Value};item.Click+=delegate{Pick(h);};list.Items.Add(item);
+                var h=kv.Key;var item=new MenuItem{Header=kv.Value};
+                item.Click+=delegate{ActivateItem(h);};
+                item.PreviewMouseRightButtonUp+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
+                    e.Handled=true;list.IsOpen=false;
+                    if(idle.ContainsKey(h)||owners.ContainsKey(h))ShowMenu(AppMenu(h),overflow,idle.ContainsKey(h)?IntPtr.Zero:h);
+                };
+                list.Items.Add(item);
             }
             list.IsOpen=true;
         },38,false);
         row.Children.Add(overflow);
         var arrow=UI.Glyph("\uE70E",14);arrow.Foreground=UI.Accent;
         Button trayButton=null;
-        Action revealTray=delegate{reveal=DateTime.UtcNow.AddSeconds(8);Update();};
+
         trayButton=Item(arrow,"Ícones ocultos",delegate{TrayPanel.Open(trayButton,screen);},32,false);
         trayButton.Focusable=false;panelButtons.Add(trayButton);
         row.Children.Add(trayButton);
@@ -323,15 +435,9 @@ namespace Winjoshzeld {
         row.Children.Add(Item(UI.Glyph("\uE713",18),"Configurações",App.Settings,38,false));
         var right=UI.Art("ocaso");right.Width=76;right.Height=56;row.Children.Add(right);
         baseWidth=2+76*2+52+40+44+32+65+84+38;
-        var menu=UI.Menu();
-        Action<string,Action> add=delegate(string title,Action action){
-            var i=new MenuItem{Header=title};i.Click+=delegate{action();};menu.Items.Add(i);
+        MouseRightButtonUp+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
+            e.Handled=true;ShowMenu(BackgroundMenu(),edge,IntPtr.Zero);
         };
-        add("Configurações do Winjoshzeld",App.Settings);add("Abrir arquivos",delegate{App.OpenFolder(null);});
-        add("Mostrar barra do Windows por 8 segundos",revealTray);
-        add("Gerenciador de Tarefas",delegate{Process.Start("taskmgr.exe");});
-        add("Encerrar e restaurar a barra",App.Quit);
-        ContextMenu=menu;
     }
  }
 }

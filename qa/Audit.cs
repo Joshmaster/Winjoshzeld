@@ -217,7 +217,16 @@ internal static class Audit {
     Click(w,Prefs.Theme);Ready(w);Check(Field<string>(w,"current")==dir,"caminho");
     Call(w,"Navigate",Path.Combine(dir,"inexistente"),0);Ready(w);Check(Field<string>(w,"current")==dir,"pasta inexistente");
     Click(w,"↻");Ready(w);Check(Field<TextBlock>(w,"status").ToolTip==null,"limpar erro");
-    foreach(var pair in Field<Dictionary<string,Button>>(w,"places")){
+    var roots=Field<Dictionary<string,Button>>(w,"places");
+    Click(roots["shell:MyComputerFolder"]);Ready(w);
+    Check(Field<bool>(w,"computer")&&w.Title.StartsWith("Este Computador"),"Este Computador");
+    Check(!Find(w,"+ Pasta").IsEnabled&&!Find(w,"Colar").IsEnabled,"unidades protegidas contra edição");
+    Check(list.Items.Count>=DriveInfo.GetDrives().Length,"unidades detectadas");
+    Click(w,"←");Ready(w);Check(Field<string>(w,"current")==dir,"histórico de Este Computador");
+    Click(w,"→");Ready(w);Check(Field<bool>(w,"computer"),"retorno a Este Computador");
+    Click(w,"↻");Ready(w);Check(Field<bool>(w,"computer"),"atualizar unidades");
+    foreach(var pair in roots){
+        if(pair.Key=="shell:MyComputerFolder")continue;
         if(pair.Key!=""&&!Directory.Exists(pair.Key)){Console.WriteLine("SKIP local ausente");continue;}
         Click(pair.Value);Ready(w);Check((Field<string>(w,"current")??"")==pair.Key,"local "+Label(pair.Value));
     }
@@ -233,12 +242,43 @@ internal static class Audit {
     var overflow=Field<Button>(dock,"overflow");Check(overflow.Visibility==Visibility.Visible,"outras janelas");
     Click(overflow);last=null;Menu((MenuItem)Overflow.Items[0]);Check(last=="pick","selecionar excedente");
     windows.Clear();Call(dock,"Refresh",windows);Check(overflow.Visibility==Visibility.Collapsed,"remover excedentes");
-    foreach(var item in dock.ContextMenu.Items.OfType<MenuItem>()){
-        last=null;Menu(item);
-        var w=WindowOf<Dashboard>();var f=WindowOf<Files>();
-        Check(last!=null||w!=null||f!=null,"barra "+item.Header);
-        if(w!=null)w.Close();if(f!=null)f.Close();
+    Check(dock.ContextMenu==null,"sem menu genérico nos aplicativos");
+    var background=dock.BackgroundMenu();
+    Check(background.Actions.Count==2,"duas ações do Windows no fundo");
+    foreach(var item in background.Actions){
+        last=null;item.Run();
+        Check(last=="taskmgr"||last=="settings","barra "+item.Name);
     }
+    var h1=new IntPtr(-9001);
+    var app=new BarPin{Id="test!1",Name="Teste & app",Exe=""};
+    windows[h1]="Primeira janela";
+    Call(dock,"Refresh",windows);
+    var identities=Field<Dictionary<IntPtr,BarPin>>(dock,"identities");
+    identities[h1]=app;
+    var appMenu=dock.AppMenu(h1);
+    Check(appMenu.Actions[1].Name=="Fixar na barra de tarefas","fixar no menu do ícone");
+    Check(appMenu.Actions.Last().Name=="Fechar janela","fechar no menu do ícone");
+    appMenu.Actions[1].Run();
+    typeof(BarPins).GetField("list",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,null);
+    Check(BarPins.Items.Count==1&&BarPins.Items[0].Name==app.Name,"fixação persistente");
+    windows.Clear();Call(dock,"Refresh",windows);
+    var buttons=Field<Dictionary<IntPtr,Button>>(dock,"buttons");
+    Check(buttons.Count==1,"atalho visível após fechar");
+    var closed=buttons.Single();
+    last=null;Click(closed.Value);Check(last=="pin:test!1","reabrir aplicativo fixado");
+    Check(dock.AppMenu(closed.Key).Actions.Count==2,"atalho fechado sem ação de fechar");
+    windows[h1]="Segunda janela";Call(dock,"Refresh",windows);identities[h1]=app;
+    Call(dock,"Refresh",windows);
+    Check(buttons.Count==1&&buttons.ContainsKey(h1),"sem ícone duplicado ao reabrir");
+    var other=new IntPtr(-9002);windows[other]="Terceira janela";Call(dock,"Refresh",windows);identities[other]=app;
+    Call(dock,"Refresh",windows);
+    Check(buttons.Count==2,"duas janelas e nenhum ícone extra");
+    var unpin=dock.AppMenu(h1).Actions[1];
+    Check(unpin.Name=="Desafixar da barra de tarefas","desafixar no menu do ícone");
+    unpin.Run();
+    Check(BarPins.Items.Count==0,"atalho removido");
+    windows.Clear();Call(dock,"Refresh",windows);
+    Check(buttons.Count==0,"sem ícone residual");
     App.Exiting=true;dock.Close();App.Exiting=false;
  }
  static void Desktop(){

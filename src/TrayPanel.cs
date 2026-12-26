@@ -89,7 +89,7 @@ namespace Winjoshzeld {
                 DwmSetWindowAttribute(h,34,ref rgb,4);
             }
         }catch(Exception){
-            button.ToolTip="Ícones indisponíveis. Use o botão direito da barra para mostrar a barra do Windows.";
+            button.ToolTip="Ícones indisponíveis. Tente novamente em alguns segundos.";
         }finally{opening=false;}
     }
  }
