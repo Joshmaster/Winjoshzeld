@@ -17,7 +17,7 @@ namespace Winjoshzeld {
     public static SolidColorBrush Paint(string code) {
         var b=new SolidColorBrush((Color)ColorConverter.ConvertFromString(code));b.Freeze();return b;
     }
-    public static void Apply(){
+    public static void Apply(bool hybrid=false){
         Bg=Paint(Z?"#071F1C":"#071421"); Surface=Paint(Z?"#10372F":"#10283D");
         Accent=Paint(Z?"#71FFD1":"#52DFFF"); Gold=Paint(Z?"#E6C77E":"#FFAC53");
         Fg=Paint(Z?"#FFF4D9":"#EFF8FF"); Muted=Paint(Z?"#AFD2C5":"#A9C8DB");
@@ -80,6 +80,7 @@ namespace Winjoshzeld {
         <Style TargetType='ContextMenu'><Setter Property='Background' Value='@bg'/><Setter Property='Foreground' Value='@fg'/><Setter Property='BorderBrush' Value='@gold'/><Setter Property='Padding' Value='5'/></Style>
         <Style TargetType='MenuItem'><Setter Property='Foreground' Value='@fg'/><Setter Property='Background' Value='@bg'/><Setter Property='Padding' Value='8,5'/><Style.Triggers><Trigger Property='IsHighlighted' Value='True'><Setter Property='Foreground' Value='#061A24'/></Trigger></Style.Triggers></Style>
         </ResourceDictionary>";
+        if(hybrid)styles=styles.Replace("@accent","#63E4FF");
         Application.Current.Resources=(ResourceDictionary)XamlReader.Parse(styles.Replace("@bg",Bg.ToString()).Replace("@fg",Fg.ToString()).Replace("@line",Line.ToString()).Replace("@surface",Surface.ToString()).Replace("@hover",Hover.ToString()).Replace("@sel",Selection.ToString()).Replace("@accent",Accent.ToString()).Replace("@gold",Gold.ToString()));
     }
     public static T Timed<T>(T animation) where T:Timeline{

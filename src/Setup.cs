@@ -30,7 +30,7 @@ namespace Winjoshzeld {
                 Integration.Executable=Machine.Target;
                 if(Machine.Installed)Prefs.Read();
                 var app=new Application();
-                UI.Apply();
+                UI.Apply(true);
                 return app.Run(new SetupWindow(args.Length==1&&args[0]=="--remove"));
             }
         }catch(Exception ex){MessageBox.Show(ex.Message,"Winjoshzeld",MessageBoxButton.OK,MessageBoxImage.Warning);return 1;}
@@ -41,7 +41,7 @@ namespace Winjoshzeld {
         remove=uninstall;update=Machine.Installed;
         visuals=!update||Machine.Visuals;folders=!update||Integration.Folders;startup=Integration.Login;
         Title="Winjoshzeld   ·   "+(remove?"Desinstalação":"Instalação");
-        Width=Math.Min(868,SystemParameters.WorkArea.Width-12);Height=Math.Min(602,SystemParameters.WorkArea.Height-16);
+        Width=Math.Min(896,SystemParameters.WorkArea.Width-12);Height=Math.Min(684,SystemParameters.WorkArea.Height-16);
         ResizeMode=ResizeMode.CanMinimize;WindowStartupLocation=WindowStartupLocation.CenterScreen;
         UI.Chrome(this);Build();Closing+=delegate(object sender,System.ComponentModel.CancelEventArgs e){e.Cancel=busy;};
     }
@@ -51,61 +51,99 @@ namespace Winjoshzeld {
         return t;
     }
     void Row(string title,string hint,bool value,Action<bool> changed){
-        var b=new CheckBox{Content=Label(title,15,UI.Fg,true),IsChecked=value,Margin=new Thickness(0,15,0,3)};
+        var b=new CheckBox{Content=Label(title,15,UI.Fg,true),IsChecked=value,Margin=new Thickness(0,12,0,3)};
         b.Checked+=delegate{changed(true);};b.Unchecked+=delegate{changed(false);};
         System.Windows.Automation.AutomationProperties.SetName(b,title);
         options.Children.Add(b);options.Children.Add(Label(hint,13,UI.Muted));
     }
+    readonly Button[] themes=new Button[2];
+    readonly TextBlock[] marks=new TextBlock[2];
+    void SelectTheme(string theme){
+        Prefs.Theme=theme;
+        for(int i=0;i<2;i++){
+            bool selected=(i==0)==UI.Z;
+            marks[i].Text=selected?"✓":"○";
+            themes[i].BorderBrush=selected?themes[i].Foreground:UI.Paint(i==0?"#39705F":"#345870");
+            themes[i].Background=UI.Paint(i==0?(selected?"#165543":"#0A2A24"):(selected?"#114466":"#0A2134"));
+            System.Windows.Automation.AutomationProperties.SetItemStatus(themes[i],selected?"Selecionado":"Disponível");
+        }
+    }
     void Build(){
         Background=UI.Bg;Foreground=UI.Fg;
         var root=new Grid();Content=root;
-        root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(0.36,GridUnitType.Star)});
-        root.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(0.64,GridUnitType.Star)});
-        var rail=new Grid{ClipToBounds=true,Background=UI.Surface};root.Children.Add(rail);
-        var art=UI.Art("vigilia");art.Width=550;art.Height=530;art.Opacity=.72;
-        art.VerticalAlignment=VerticalAlignment.Center;art.HorizontalAlignment=HorizontalAlignment.Center;
-        rail.Children.Add(art);
-        Color fade=UI.Bg.Color;fade.A=0;
-        var grad=new LinearGradientBrush(UI.Bg.Color,UI.Bg.Color,90);
-        grad.GradientStops.Add(new GradientStop(fade,.52));rail.Children.Add(new Border{Background=grad});
-        var pulse=UI.Art("pulso");pulse.Width=144;pulse.Height=144;rail.Children.Add(pulse);
-        var header=new StackPanel{Margin=new Thickness(28,32,14,0),VerticalAlignment=VerticalAlignment.Top};
-        header.Children.Add(Label("Winjoshzeld",32,UI.Fg,true));
-        header.Children.Add(Label("WINDOWS 11    /    x64    ·    "+Machine.Version,11,UI.Gold,true));rail.Children.Add(header);
-        var lower=new StackPanel{VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(28,0,20,32)};
-        lower.Children.Add(Label(Prefs.Theme,25,UI.Accent,true));
-        lower.Children.Add(Label(UI.Z?"Jade e ouro":"Ciano e âmbar",14,UI.Muted));
-        rail.Children.Add(lower);
-        var main=new DockPanel{Margin=new Thickness(32,26,32,23)};root.Children.Add(main);Grid.SetColumn(main,1);
+        var halves=new UniformGrid{Columns=2,Rows=1};root.Children.Add(halves);
+        double height=Math.Max(158,Math.Min(224,Height*.35));
+        for(int i=0;i<2;i++){
+            bool jade=i==0;
+            string theme=jade?"Zonai":"Sheikah";
+            var dark=UI.Paint(jade?"#071F1C":"#071624");
+            var accent=UI.Paint(jade?"#78FFCD":"#63E4FF");
+            var gold=UI.Paint(jade?"#EDD087":"#FFAC53");
+            var half=new Grid{ClipToBounds=true,Background=dark};halves.Children.Add(half);
+            var top=new Grid{Height=height,VerticalAlignment=VerticalAlignment.Top,ClipToBounds=true,
+                Background=UI.Paint(jade?"#104335":"#0B2B45")};half.Children.Add(top);
+            var art=new Art("vigilia",theme){Width=517,Height=486,Opacity=.86,
+                VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center};
+            var map=new Grid{Margin=new Thickness(-200,-260,-200,-260),RenderTransform=new TranslateTransform(jade?-42:42,-22)};
+            map.Children.Add(art);top.Children.Add(map);
+            Color fade=dark.Color;fade.A=0;
+            var shadow=new LinearGradientBrush(fade,dark.Color,90);
+            shadow.GradientStops.Add(new GradientStop(fade,.36));top.Children.Add(new Border{Background=shadow});
+            var shade=new LinearGradientBrush(fade,dark.Color,new Point(jade?0:1,0),new Point(jade?1:0,0));
+            shade.GradientStops.Add(new GradientStop(fade,.49));shade.GradientStops.Add(new GradientStop(dark.Color,.79));top.Children.Add(new Border{Background=shade});
+            var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,RenderTransform=new TranslateTransform(jade?-42:42,0)};
+            top.Children.Add(stack);
+            var pulse=new Art("pulso",theme){Width=height*.56,Height=height*.56};
+            var eye=new Border{Child=pulse,Background=Brushes.Transparent,HorizontalAlignment=HorizontalAlignment.Center};
+            stack.Children.Add(eye);
+            var button=UI.Button("",delegate{SelectTheme(theme);});
+            themes[i]=button;
+            if(!remove&&!done){
+                eye.Cursor=System.Windows.Input.Cursors.Hand;
+                eye.MouseLeftButtonDown+=delegate{SelectTheme(theme);UI.Press(button);};
+            }
+            button.Foreground=accent;button.Width=154;button.Height=38;button.Margin=new Thickness(0,10,0,0);
+            button.Padding=new Thickness(0);button.IsEnabled=!remove&&!done;
+            var row=new StackPanel{Orientation=Orientation.Horizontal};
+            marks[i]=Label("",15,accent,true);marks[i].Margin=new Thickness(0,0,8,0);row.Children.Add(marks[i]);
+            row.Children.Add(Label(theme,17,accent,true));button.Content=row;
+            System.Windows.Automation.AutomationProperties.SetName(button,theme);
+            stack.Children.Add(button);
+            var line=new LinearGradientBrush(gold.Color,accent.Color,new Point(jade?0:1,0),new Point(jade?1:0,0));
+            top.Children.Add(new Border{Height=1,Background=line,VerticalAlignment=VerticalAlignment.Bottom});
+            var footerLine=new Border{Height=1,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(0,0,0,77),Background=line,Opacity=.30};
+            half.Children.Add(footerLine);
+        }
+        SelectTheme(Prefs.Theme);
+        var head=new StackPanel{VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,height*.26,0,0),IsHitTestVisible=false};
+        var word=Label("Winjoshzeld",Width<740?24:32,UI.Paint("#FFF3D5"),true);word.HorizontalAlignment=HorizontalAlignment.Center;head.Children.Add(word);
+        var version=Label("WINDOWS 11    /    x64    ·    "+Machine.Version,11,UI.Paint("#F0C67A"),true);
+        version.HorizontalAlignment=HorizontalAlignment.Center;version.Margin=new Thickness(0,5,0,0);head.Children.Add(version);
+        var prompt=Label(done?"◆":remove?"Desinstalação":"Escolha seu tema",14,UI.Paint("#C1E2E0"),false);
+        prompt.HorizontalAlignment=HorizontalAlignment.Center;prompt.Margin=new Thickness(0,16,0,0);head.Children.Add(prompt);
+        root.Children.Add(head);
+        root.Children.Add(new Border{Width=10,Height=10,Background=UI.Paint("#F7CE82"),HorizontalAlignment=HorizontalAlignment.Center,
+            VerticalAlignment=VerticalAlignment.Top,Margin=new Thickness(0,height-5,0,0),RenderTransformOrigin=new Point(.5,.5),RenderTransform=new RotateTransform(45)});
+        var main=new DockPanel{Margin=new Thickness(34,height+18,34,18)};root.Children.Add(main);
         var footer=new DockPanel{Margin=new Thickness(0,12,0,0)};
         DockPanel.SetDock(footer,Dock.Bottom);main.Children.Add(footer);
         var go=UI.Button(done?(remove?"Concluir":"Abrir Winjoshzeld"):(remove?"Desinstalar":update?"Atualizar":"Instalar"),Proceed);
-        go.Background=UI.Selection;go.BorderBrush=UI.Accent;go.Padding=new Thickness(28,10,28,10);go.FontWeight=FontWeights.SemiBold;
+        go.Background=UI.Paint("#15435C");go.BorderBrush=UI.Paint("#63E4FF");go.Padding=new Thickness(34,10,34,10);go.Height=42;go.FontWeight=FontWeights.SemiBold;
         DockPanel.SetDock(go,Dock.Right);footer.Children.Add(go);
         if(!done||!remove){
-            var cancel=UI.Button(done?"Fechar":"Cancelar",Close);cancel.IsCancel=true;cancel.HorizontalAlignment=HorizontalAlignment.Left;
+            var cancel=UI.Button(done?"Fechar":"Cancelar",Close);cancel.Background=UI.Paint("#123930");cancel.IsCancel=true;cancel.HorizontalAlignment=HorizontalAlignment.Left;
             footer.Children.Add(cancel);
         }
         options=new StackPanel();
         main.Children.Add(new ScrollViewer{Content=options,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
         var title=Label(done?(remove?"Aplicativo removido":"Tudo pronto"):(remove?"Remover o Winjoshzeld?":update?"Atualize seu aplicativo":"Escolha seu tema"),26,UI.Fg,true);
-        title.Margin=new Thickness(0,0,0,8);options.Children.Add(title);
+        title.Margin=new Thickness(0,0,0,8);if(done||remove)options.Children.Add(title);
         if(done||remove){
             options.Children.Add(Label(done?(remove?"Os atalhos foram removidos. Seu perfil foi preservado.":"Abra o aplicativo pelo menu Iniciar. Você pode mudar o tema e a barra a qualquer momento."):
                 "A instalação e os atalhos serão removidos. Suas preferências do aplicativo ficarão salvas. O Windows recuperará os valores anteriores que você não alterou desde a instalação.",15,UI.Muted));
             var note=Label(done?"Algumas alterações do Windows aparecem após sair e entrar na conta.":"Feche o Winjoshzeld antes de continuar.",14,UI.Gold);
             note.Margin=new Thickness(0,20,0,0);options.Children.Add(note);return;
         }
-        var cards=new UniformGrid{Columns=2,Rows=1,Margin=new Thickness(-4,6,-4,16)};
-        foreach(string theme in new[]{"Zonai","Sheikah"}){
-            bool active=Prefs.Theme==theme;
-            var card=UI.Button(theme,delegate{Prefs.Theme=theme;UI.Apply();Build();UI.Reframe(this);});
-            card.Foreground=UI.Paint(theme=="Zonai"?"#76FFE1":"#76E7FF");
-            card.Background=UI.Paint(theme=="Zonai"?"#0D3A31":"#102D45");
-            card.BorderBrush=active?card.Foreground:UI.Line;card.FontSize=16;card.Height=49;
-            card.FontWeight=FontWeights.SemiBold;card.Margin=new Thickness(4,0,4,0);cards.Children.Add(card);
-        }
-        options.Children.Add(cards);
         options.Children.Add(Label(update?"Suas preferências de animação, barra e navegação serão mantidas.":"Até 75 FPS  ·  Runas animadas  ·  Pastas na mesma janela",13,UI.Gold,true));
         var bar=Label(update?"Revise as integrações desta conta.":"A barra temática aparece em todos os monitores e oculta a do Windows enquanto o app está aberto. Inclui o menu do botão direito na área de trabalho.",13,UI.Muted);
         bar.Margin=new Thickness(0,6,0,0);options.Children.Add(bar);

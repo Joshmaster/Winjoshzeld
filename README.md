@@ -15,9 +15,12 @@
 
 ## Escolha seu tema
 
+![Instalador híbrido com Zonai à esquerda e Sheikah à direita](docs/Instalador.png)
+
+Clique no olho ou no nome do tema para escolher. Os dois lados do instalador continuam animados. A marca de seleção identifica o tema que vai abrir no aplicativo.
+
 | Zonai · Jade e ouro | Sheikah · Ciano e âmbar |
 |:---:|:---:|
-| ![Instalador com o tema Zonai](docs/Setup-Zonai.png) | ![Instalador com o tema Sheikah](docs/Setup-Sheikah.png) |
 | ![Menu do botão direito em Zonai](docs/Menu-Zonai.png) | ![Menu do botão direito em Sheikah](docs/Menu-Sheikah.png) |
 
 Troque o tema pelo painel do Winjoshzeld. A barra acompanha os monitores, o olho e as runas pulsam e os ícones se elevam ao passar o mouse. O Iniciar reúne pesquisa, categorias e aplicativos encontrados no próprio computador. O painel de controles rápidos dá acesso a volume e rede.

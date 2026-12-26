@@ -19,11 +19,11 @@ namespace Winjoshzeld {
         next=0;
         if(live.Count>0&&Prefs.Motion&&SystemParameters.ClientAreaAnimation)CompositionTarget.Rendering+=Render;
     }
-    readonly string name;
+    readonly string name,fixedTheme;
     Sequence current;
     Window host;
-    public Art(string name) {
-        this.name=name;
+    public Art(string name,string theme=null) {
+        this.name=name;fixedTheme=theme;
         Stretch=Stretch.Fill; IsHitTestVisible=false;
         Loaded+=delegate{host=Window.GetWindow(this);if(host!=null)host.StateChanged+=StateChanged;Track();};
         Unloaded+=delegate{if(host!=null)host.StateChanged-=StateChanged;host=null;Release();};
@@ -31,12 +31,12 @@ namespace Winjoshzeld {
     }
     void StateChanged(object sender,EventArgs e){Track();}
     internal void Retheme(){
-        if(current!=null && current.id!=Prefs.Theme+"."+name){Release();Track();}
+        if(current!=null && current.id!=(fixedTheme??Prefs.Theme)+"."+name){Release();Track();}
     }
     void Track(){
         if (!IsVisible || !IsLoaded || (host!=null&&host.WindowState==WindowState.Minimized)) { Release(); return; }
         if(current!=null) return;
-        string id=Prefs.Theme+"."+name;
+        string id=(fixedTheme??Prefs.Theme)+"."+name;
         if(!live.TryGetValue(id,out current)){
             current=new Sequence(id);live.Add(id,current);
             if(live.Count==1 && Prefs.Motion && SystemParameters.ClientAreaAnimation)
