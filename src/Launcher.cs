@@ -234,6 +234,11 @@ namespace Winjoshzeld
         string category;
         int columns = 8;
 
+        internal Action ReturnFocus;
+        internal void Dismiss(){
+            if(ReturnFocus!=null)ReturnFocus();
+            Close();
+        }
         public Launcher(bool focusSearch)
         {
             files.Image=UI.Emblem();
@@ -268,6 +273,7 @@ namespace Winjoshzeld
             search.FontSize = 14;
             search.CaretBrush = UI.Accent;
             AutomationProperties.SetName(search, "Pesquisar aplicativos");
+            AutomationProperties.SetAutomationId(search,"Launcher.Search");
             header.Children.Add(search);
             var hint = UI.Text("Pesquisar aplicativos",14);
             hint.VerticalAlignment = VerticalAlignment.Center;
@@ -299,9 +305,9 @@ namespace Winjoshzeld
             };
             PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
                 if (e.Key==Key.Escape) {
-                    if (search.Text.Length > 0) search.Clear();
+                    if (search.Text.Length > 0) { search.Clear(); category=null; Redraw(); search.Focus(); }
                     else if (category!=null) { category=null; Redraw(); }
-                    else Close();
+                    else Dismiss();
                     e.Handled=true;
                 }
             };

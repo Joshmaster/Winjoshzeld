@@ -15,10 +15,12 @@ using Microsoft.Win32;
 [assembly:AssemblyTitle("Winjoshzeld")]
 [assembly:AssemblyProduct("Winjoshzeld")]
 [assembly:AssemblyCompany("Josh")]
-[assembly:AssemblyVersion("1.3.6.0")]
+[assembly:AssemblyVersion("1.3.6.3")]
 namespace Winjoshzeld {
  internal static class Prefs {
-    public static readonly string Dir=Path.Combine(Machine.Local,"Winjoshzeld","App");
+    public static readonly string Dir=Environment.GetCommandLineArgs().Skip(1).FirstOrDefault()=="--test"&&!String.Equals(Assembly.GetExecutingAssembly().Location,Machine.Target,StringComparison.OrdinalIgnoreCase)
+        ?Path.Combine(Path.GetTempPath(),"wj-smoke-"+Guid.NewGuid().ToString("N"))
+        :Path.Combine(Machine.Local,"Winjoshzeld","App");
     public static readonly string Exe=Assembly.GetExecutingAssembly().Location;
     static string FileName {get{return Path.Combine(Dir,"perfil.ini");}}
     public static string Theme="Zonai";
@@ -164,8 +166,8 @@ namespace Winjoshzeld {
             if(!running&&!Test&&!Current.Windows.OfType<Window>().Any(w=>w.IsVisible))Current.Shutdown();
         }));
     }
-    static Rect AvailableArea(){
-        var m=Forms.Screen.FromPoint(Forms.Cursor.Position);
+    static Rect AvailableArea(Forms.Screen target=null){
+        var m=target??Forms.Screen.FromPoint(Forms.Cursor.Position);
         var a=m.WorkingArea;
         double s=TaskDock.Scale;
         double bottom=a.Bottom/s;
@@ -210,22 +212,44 @@ namespace Winjoshzeld {
         if(settings.WindowState==WindowState.Minimized) settings.WindowState=WindowState.Normal;
         settings.Activate();
     }
-    public static void Menu(bool search){Popup(new Launcher(search));}
+    [DllImport("user32")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
+    [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+    public static void Menu(bool search,Forms.Screen screen=null,System.Windows.Controls.Button origin=null){
+        var previous=GetForegroundWindow();
+        uint previousPid;
+        uint thread=GetWindowThreadProcessId(previous,out previousPid);
+        var launcher=new Launcher(search);
+        // Restore only on explicit dismissal, never on launch or external deactivation.
+        launcher.ReturnFocus=delegate{
+            if(!launcher.IsActive||GetForegroundWindow()!=new WindowInteropHelper(launcher).Handle)return;
+            if(origin!=null){
+                var dock=Window.GetWindow(origin);
+                if(dock!=null&&dock.IsVisible&&origin.IsVisible&&dock.Activate()&&dock.IsActive)origin.Focus();
+            }else if(screen!=null&&thread!=0){
+                uint pid;
+                if(GetWindowThreadProcessId(previous,out pid)==thread&&pid==previousPid)SetForegroundWindow(previous);
+            }
+        };
+        Popup(launcher,screen);
+    }
     public static bool PopupOn(Forms.Screen screen){
         return popup!=null && popup.IsVisible &&
             Forms.Screen.FromHandle(new WindowInteropHelper(popup).Handle).DeviceName==screen.DeviceName;
     }
     public static void TogglePanel(Forms.Screen screen,Type kind,Action open){
-        if(PopupOn(screen)&&popup.GetType()==kind)popup.Close();
+        if(PopupOn(screen)&&popup.GetType()==kind){
+            if(popup is Launcher)((Launcher)popup).Dismiss();else popup.Close();
+        }
         else open();
     }
     public static void ToggleMenu(Forms.Screen screen){
-        TogglePanel(screen,typeof(Launcher),delegate{Menu(false);});
+        TogglePanel(screen,typeof(Launcher),delegate{Menu(false,screen);});
     }
-    public static void Popup(Window w){
+    public static void Popup(Window w,Forms.Screen screen=null){
         if(popup!=null)popup.Close();
         UI.InitialColor(w);
-        var area=AvailableArea();
+        var area=AvailableArea(screen);
         w.WindowStartupLocation=WindowStartupLocation.Manual;
         w.Width=Math.Min(w.Width,area.Width-16);
         w.Height=Math.Min(w.Height,area.Height-16);

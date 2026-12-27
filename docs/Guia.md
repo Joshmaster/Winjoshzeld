@@ -51,6 +51,10 @@ Para desfazer, desmarque a opção ao atualizar ou desinstale o aplicativo. O in
 
 O limite de FPS não altera o monitor. A fluidez depende da tela, do hardware e das preferências de animação do Windows. O Explorer continua responsável pelo desktop e pelos componentes nativos.
 
+Em máquinas onde o WPF usa renderização por software, o Winjoshzeld mantém a moldura externa da arte estável e anima o selo central, as runas e os ícones. Isso reduz a área recomposta sem remover a identidade dos temas. Os limites de 30, 60 e 75 controlam o ritmo solicitado pelo aplicativo. A taxa apresentada também depende da VM, do monitor e do compositor do Windows.
+
+Em **Arquivos**, as setas dos cabeçalhos combinam filtros de nome, data, tipo e tamanho. A caixa de pesquisa reconhece curingas, `OR`, `AND`, `NOT`, `tipo:`, `tamanho:` e `data:`. A pesquisa em subpastas é opcional, cancelável e não percorre junções. Locais inacessíveis e o limite de 50 mil itens são indicados como resultado parcial.
+
 ## Voltar ao Windows
 
 Use **Encerrar o app** para recuperar a barra do Windows. As associações de pastas e as preferências de aparência persistem. Para desfazer a instalação, abra **Configurações → Aplicativos → Aplicativos instalados → Winjoshzeld → Desinstalar**. O desinstalador preserva o perfil e restaura os valores anteriores de aparência que continuam com o valor aplicado. Veja [como recuperar a barra e as associações](Windows.md).

@@ -25,7 +25,7 @@ namespace Winjoshzeld {
     internal const string Product=Cv+@"Uninstall\Winjoshzeld";
     const string Theme=Cv+@"Themes\Personalize", Explorer=Cv+@"Explorer\Advanced";
     static string History {get{return Path.Combine(Prefs.Dir,"windows.xml");}}
-    internal static string Version {get{return typeof(Machine).Assembly.GetName().Version.ToString(3);}}
+    internal static string Version {get{return typeof(Machine).Assembly.GetName().Version.ToString(4);}}
     internal static bool Installed {get{return File.Exists(Target)&&Equals(Read(Product,"InstallLocation"),Path.GetDirectoryName(Target));}}
     internal static object Read(string path,string name){
         using(var k=User.OpenSubKey(path))return k==null?null:k.GetValue(name,null,RegistryValueOptions.DoNotExpandEnvironmentNames);
@@ -35,7 +35,7 @@ namespace Winjoshzeld {
             throw new IOException("O perfil do Windows não tem as pastas de instalação disponíveis.");
         using(var os=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
         using(var fx=Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full")){
-            if(os==null||Convert.ToInt32(os.GetValue("CurrentBuildNumber"))<22000||!Environment.Is64BitOperatingSystem)
+            if(os==null||Convert.ToInt32(os.GetValue("CurrentBuildNumber"))<22000||!Environment.Is64BitOperatingSystem||!Environment.Is64BitProcess)
                 throw new Exception("Use o Windows 11 de 64 bits.");
             if(fx==null||Convert.ToInt32(fx.GetValue("Release"))<528040)
                 throw new Exception("Repare o .NET Framework 4.8 pelo Windows Update e tente novamente.");
@@ -135,6 +135,11 @@ namespace Winjoshzeld {
     internal static void Change(bool remove,bool visuals,bool folders,bool startup,bool trust=false){
         Check();
         bool update=Installed;
+        if(!update&&!remove&&File.Exists(Path.Combine(Prefs.Dir,"perfil.ini"))){
+            string chosen=Prefs.Theme;
+            Prefs.Read();
+            Prefs.Theme=chosen;
+        }
         if(remove&&!update)throw new IOException("Instalação não encontrada neste perfil.");
         if(!update&&(File.Exists(Target)||Read(Product,"DisplayName")!=null))throw new IOException("O destino já está ocupado.");
         Directory.CreateDirectory(Prefs.Dir);
@@ -171,7 +176,7 @@ namespace Winjoshzeld {
             }
             Integration.Set(!remove&&startup,!remove&&folders);
             Appearance(!remove&&visuals);
-            if(!update){
+            if(!update&&!File.Exists(Path.Combine(Prefs.Dir,"perfil.ini"))){
                 Prefs.Fps=75;Prefs.NewWindow=false;
                 Prefs.Motion=Prefs.Multi=Prefs.Lift=Prefs.Resident=Prefs.Replace=Prefs.DesktopMenuEnabled=true;
             }

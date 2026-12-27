@@ -42,27 +42,92 @@ namespace Winjoshzeld {
             if(live.Count==1 && Prefs.Motion && SystemParameters.ClientAreaAnimation)
                 CompositionTarget.Rendering+=Render;
         }
-        current.count++;Source=current.bitmap;
+        views.Add(this);current.count++;
+        if(current.count==1)current.Draw(clock.Elapsed.Ticks);
+        Source=current.bitmap;
+        if(changed!=null)changed();
     }
     void Release(){
         if(current==null)return;
+        views.Remove(this);
         if(--current.count==0)live.Remove(current.id);
-        current=null;Source=null;
-        if(live.Count==0) CompositionTarget.Rendering-=Render;
+        current=null;Source=null;if(changed!=null)changed();
+        if(live.Count==0)CompositionTarget.Rendering-=Render;
     }
+    // With WPF software rendering a full animated surface also repaints the controls
+    // above it. Keep the outer artwork and invalidate only the moving seal.
+    internal static bool Software(){
+        int tier=RenderCapability.Tier>>16;
+        if(tier==0)return true;
+        try{return Convert.ToInt32(Microsoft.Win32.Registry.GetValue(
+            @"HKEY_CURRENT_USER\Software\Microsoft\Avalon.Graphics","DisableHWAcceleration",0))!=0;}
+        catch(System.Security.SecurityException){return false;}
+        catch(UnauthorizedAccessException){return false;}
+        catch(FormatException){return false;}
+        catch(IOException){return false;}
+    }
+    internal static FrameworkElement Backdrop(){
+        var center=new Art("vigilia");
+        if(!Software())return center;
+        var grid=new Grid{IsHitTestVisible=false};
+        var still=new Image{Stretch=Stretch.Fill};
+        grid.Children.Add(still);grid.Children.Add(center);
+        RenderOptions.SetBitmapScalingMode(center,BitmapScalingMode.NearestNeighbor);
+        RenderOptions.SetBitmapScalingMode(still,BitmapScalingMode.NearestNeighbor);
+        center.changed=delegate{
+            still.Source=center.current==null?null:center.current.Still;
+        };
+        grid.Loaded+=delegate{
+            if(grid.Opacity!=1){
+                still.Opacity=center.Opacity=grid.Opacity;
+                grid.Opacity=1;
+            }
+        };
+        grid.SizeChanged+=delegate{
+            double w=grid.ActualWidth,h=grid.ActualHeight;
+            if(w<2||h<2)return;
+            double left=Math.Round(w*.175),top=Math.Round(h*.14);
+            var seal=new RectangleGeometry(new Rect(left,top,w-2*left,h-2*top));
+            seal.Freeze();
+            var outside=new GeometryGroup{FillRule=FillRule.EvenOdd};
+            outside.Children.Add(new RectangleGeometry(new Rect(0,0,w,h)));
+            outside.Children.Add(seal);outside.Freeze();
+            still.Clip=outside;center.Clip=seal;
+        };
+        return grid;
+    }
+    Action changed;
+    static readonly HashSet<Art> views=new HashSet<Art>();
     static long next;
     public static int RenderEvents,Frames,Skipped;
     static void Render(object sender,EventArgs e){
-        long ms=clock.Elapsed.Ticks;
         RenderEvents++;
-        long duration=10000000/Prefs.Fps;
-        if(ms+duration/3<next)return;
-        next=Math.Max(next+duration,ms+duration-duration/3);
+        long now=clock.Elapsed.Ticks;
+        long duration=TimeSpan.TicksPerSecond/Prefs.Fps;
+        // Keep the phase through irregular WPF callbacks. Allow at most one
+        // late frame of debt, and never issue more than one draw per callback.
+        if(now+duration/3<next){
+            // Keep the composition cadence through a held frame. Only resubmit
+            // the smallest visible view, with the existing pixels and phase.
+            Art smallest=null;
+            foreach(var v in views)
+                if(smallest==null||v.ActualWidth*v.ActualHeight<smallest.ActualWidth*smallest.ActualHeight)smallest=v;
+            if(smallest!=null)smallest.InvalidateVisual();
+            return;
+        }
+        next=next==0?now+duration:Math.Max(next+duration,now);
         Frames++;
-        foreach(var c in live.Values)c.Draw(ms,UI.Pressing);
+        foreach(var c in live.Values)c.Draw(now);
     }
     internal sealed class Sequence {
         public readonly WriteableBitmap bitmap;
+        BitmapSource still;
+        public BitmapSource Still{
+            get{
+                if(still==null){var first=bitmap.Clone();first.Freeze();still=first;}
+                return still;
+            }
+        }
         public readonly string id;
         public int count;
         readonly int frames,w,h,n;
@@ -93,13 +158,8 @@ namespace Winjoshzeld {
         static uint Mix(uint a,uint b,uint f){
             return (((a&0xff00ff)*(256-f)+(b&0xff00ff)*f+0x800080)>>8)&0xff00ff;
         }
-        long lastDraw;
-        public unsafe void Draw(long ticks,bool pressing=false) {
-            // During the short press, keep the large backdrop out of the critical
-            // path. Sample the same clock so the next frame stays in phase.
-            if(pressing&&w*h>400000&&ticks-lastDraw<TimeSpan.TicksPerMillisecond*120)return;
+        public unsafe void Draw(long ticks) {
             if(!bitmap.TryLock(new Duration(TimeSpan.FromMilliseconds(1)))){Skipped++;return;}
-            lastDraw=ticks;
             try{
                 long phase=ticks*60*256/10000000;
                 int a=(int)((phase>>8)%frames), b=(a+1)%frames;

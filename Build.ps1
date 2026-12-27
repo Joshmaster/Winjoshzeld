@@ -1,6 +1,10 @@
 param([switch]$Setup,[switch]$Sandbox,[switch]$Sign)
 $ErrorActionPreference='Stop'
 $fx="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+if(!(Test-Path -LiteralPath "$fx\csc.exe")){throw 'Microsoft .NET Framework x64 compiler not found'}
+foreach($name in 'PresentationCore','PresentationFramework','WindowsBase','UIAutomationClient','UIAutomationTypes'){
+  if(!(Test-Path -LiteralPath "$fx\WPF\$name.dll")){throw "Missing WPF assembly: $name"}
+}
 $stage=Join-Path $PSScriptRoot 'Assets'
 $bin=Join-Path $PSScriptRoot 'bin'
 New-Item -ItemType Directory -Path $bin,$stage -Force | Out-Null
@@ -21,7 +25,8 @@ if($Sign){
   if($Sandbox){throw 'Sandbox cannot be signed'}
   $refs+='/define:SIGNED'
   $cert=Get-Item 'Cert:\CurrentUser\My\8FF7E287B3D50695BFD63DA7C6E45B175CE19E13'
-  if(!$cert.HasPrivateKey -or $cert.NotAfter -lt (Get-Date)){throw 'Signing key unavailable'}
+  if(!$cert.HasPrivateKey -or $cert.NotBefore -gt (Get-Date) -or $cert.NotAfter -lt (Get-Date) -or
+    '1.3.6.1.5.5.7.3.3' -notin $cert.EnhancedKeyUsageList.ObjectId){throw 'Signing key unavailable'}
 }
 if($Setup){$name='Winjoshzeld-Setup.exe';$refs+='/define:SETUP'}
 if($Sandbox){$name='Winjoshzeld-Test.exe';$refs+='/define:SANDBOX';$refs+='/main:Winjoshzeld.SetupAudit'}
@@ -31,6 +36,7 @@ if ($LASTEXITCODE) { throw 'Falha ao compilar' }
 if($Sign){
   $result=Set-AuthenticodeSignature -FilePath "$bin\$name" -Certificate $cert -HashAlgorithm SHA256 -IncludeChain Signer
   if($result.SignerCertificate.Thumbprint -ne $cert.Thumbprint){throw 'Signing failed'}
+  if($result.Status -ne 'Valid'){Write-Warning "Local test signature only. Windows status: $($result.Status). Do not publish."}
   $assembly=[Reflection.Assembly]::Load([IO.File]::ReadAllBytes("$bin\$name"))
   $check=$assembly.GetType('Winjoshzeld.Signature').GetMethod('Verify',[Reflection.BindingFlags]'NonPublic, Static')
   $check.Invoke($null,@("$bin\$name"))

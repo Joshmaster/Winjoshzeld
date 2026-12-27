@@ -28,7 +28,7 @@ No **Zonai**, um olho verde pulsa entre círculos de runas douradas. No **Sheika
 - **Barra de tarefas** · Clique com o botão direito em um aplicativo e selecione **Fixar na barra de tarefas**. O atalho permanece na barra do Winjoshzeld mesmo depois de fechar a janela.
 - **Segundo plano** · Feche Arquivos e Configurações para manter apenas a barra ativa. Em **Barra e atalhos**, ative **Recuperar a barra se o processo for interrompido** para reabri-la automaticamente na sessão atual. Use **Encerrar o app** para sair.
 - **Iniciar** · Encontre um aplicativo pela busca, navegue por categoria ou fixe seus favoritos.
-- **Arquivos** · Em **Este Computador**, acesse as unidades ou clique em **Propriedades do sistema** para consultar as especificações do PC. Use **Alt + Enter** em um arquivo, pasta ou unidade para ver suas propriedades.
+- **Arquivos** · Em **Este Computador**, acesse as unidades ou clique em **Propriedades do sistema** para consultar as especificações do PC. As setas dos cabeçalhos filtram nome, data, tipo e tamanho. A caixa aceita curingas e combinações como `*.txt OR *.pdf`, `tipo:png`, `tamanho:>1MB` e `data:hoje`. **Filtros → Incluir subpastas** faz uma pesquisa cancelável no conteúdo abaixo da pasta atual.
 - **Arrastar e soltar** · O ícone e o nome acompanham o ponteiro. Ao arrastar vários itens, o número indica o total selecionado. Segure sobre o ícone da barra até a janela aparecer e solte os arquivos dentro dela. Para abrir em um app compatível com **Abrir com**, solte diretamente no ícone. Use **Esc** para cancelar.
 - **Controles rápidos** · Ajuste o volume e acesse as opções de rede direto da barra.
 
@@ -44,6 +44,8 @@ Para experimentar sem instalar, extraia a [versão portátil](https://github.com
 
 [Guia de instalação e segurança](docs/Guia.md) &nbsp; · &nbsp; [Ajustes do Windows](docs/Windows.md) &nbsp; · &nbsp; [Todas as versões](https://github.com/Joshmaster/Winjoshzeld/releases)
 
+Para validar uma instalação nova sem alterar o computador principal, use o [roteiro de homologação em VM](docs/Homologacao-VM.md).
+
 ## Atalhos
 
 | Teclas | Ação |
@@ -53,6 +55,8 @@ Para experimentar sem instalar, extraia a [versão portátil](https://github.com
 | <kbd>Win</kbd> + <kbd>E</kbd> | Abrir Arquivos com a integração ativa e o app em execução |
 | <kbd>Shift</kbd> + botão direito | Usar o menu original na área de trabalho |
 | <kbd>Ctrl</kbd> + <kbd>H</kbd> | Alternar itens ocultos em Arquivos |
+| <kbd>Ctrl</kbd> + <kbd>F</kbd> | Focar o filtro de Arquivos. <kbd>Esc</kbd> limpa texto, colunas e busca em subpastas |
+| <kbd>F5</kbd> | Atualizar a pasta preservando filtro, foco, seleção e posição |
 | <kbd>Delete</kbd> | Mover a seleção para a Lixeira. O Windows avisa se não puder usar a Lixeira. |
 | <kbd>Shift</kbd> + <kbd>Delete</kbd> | Excluir a seleção permanentemente após confirmação |
 | <kbd>Alt</kbd> + <kbd>Enter</kbd> | Ver as propriedades do item em foco ou do sistema em **Este Computador** sem seleção |

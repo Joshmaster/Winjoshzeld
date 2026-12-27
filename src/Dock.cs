@@ -79,6 +79,10 @@ namespace Winjoshzeld {
                 hidden.Remove(h);ShowWindowAsync(h,8);
             }
             if(visibilityHook==IntPtr.Zero)visibilityHook=SetWinEventHook(0x8002,0x8002,IntPtr.Zero,onBarShown,0,0,2);
+            if(visibilityHook==IntPtr.Zero){
+                replacing=false;Restore();
+                App.Report("A integração da barra falhou. A barra do Windows continuará disponível.");
+            }
         }
         foreach(var m in Screen.AllScreens){
             if(!Prefs.Multi&&!m.Primary)continue;
@@ -269,7 +273,7 @@ namespace Winjoshzeld {
     }
     internal TaskMenu BackgroundMenu(){
         var menu=new TaskMenu();
-        menu.Add("Gerenciador de Tarefas","\uE9D9",delegate{Process.Start("taskmgr.exe");});
+        menu.Add("Gerenciador de Tarefas","\uE9D9",delegate{Process.Start(System.IO.Path.Combine(Environment.SystemDirectory,"taskmgr.exe"));});
         menu.Add("Configurações da barra de tarefas","\uE713",delegate{Process.Start("ms-settings:taskbar");});
         return menu;
     }
@@ -428,7 +432,28 @@ namespace Winjoshzeld {
         var left=UI.Art("aurora");left.Width=76;left.Height=56;row.Children.Add(left);
         var eye=UI.Art("pulso");eye.Width=44;eye.Height=44;
         var holder=new Grid{Width=45,Height=45};holder.Children.Add(eye);
-        var start=PanelItem(holder,"Iniciar   Ctrl + Alt + Espaço",typeof(Launcher),delegate{App.Menu(false);},52);
+        Button start=null;
+        start=PanelItem(holder,"Iniciar   Ctrl + Alt + Espaço",typeof(Launcher),delegate{App.Menu(false,screen,start);},52);
+        start.Focusable=true;start.IsTabStop=true;start.BorderThickness=new Thickness(2);
+        System.Windows.Automation.AutomationProperties.SetAutomationId(start,"Dock.Start");
+        start.PreviewKeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e){
+            if(e.IsRepeat&&(e.Key==System.Windows.Input.Key.Enter||e.Key==System.Windows.Input.Key.Space))e.Handled=true;
+        };
+        // Avoid ButtonBase.Focus on the second press: the popup would close on
+        // mouse-down and be reopened by the normal mouse-up Click.
+        bool dismissPress=false;
+        start.PreviewMouseLeftButtonDown+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
+            if(!App.PopupOn(screen)&&!TrayPanel.On(screen))return;
+            e.Handled=true;dismissPress=start.CaptureMouse();
+        };
+        start.LostMouseCapture+=delegate{dismissPress=false;};
+        start.PreviewMouseLeftButtonUp+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
+            if(!dismissPress)return;
+            e.Handled=true;
+            bool inside=start.InputHitTest(e.GetPosition(start))!=null;
+            start.ReleaseMouseCapture();
+            if(inside)start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        };
         // Keep the active popup through mouse-down so Click can toggle it on release.
         // ShowActivated=false alone only affects the initial Show().
         SourceInitialized+=delegate{
@@ -480,7 +505,7 @@ namespace Winjoshzeld {
             };
         }
         var find=UI.Glyph("\uE721",20);find.Foreground=UI.Accent;
-        row.Children.Add(PanelItem(find,"Pesquisar",typeof(Launcher),delegate{App.Menu(true);},40));
+        row.Children.Add(PanelItem(find,"Pesquisar",typeof(Launcher),delegate{App.Menu(true,screen);},40));
         row.Children.Add(AppItem(new Image{Source=UI.Emblem(),Width=28,Height=28},"Arquivos   Ctrl + Alt + E",delegate{App.OpenFolder(null);},44,false));
         row.Children.Add(tasks);
         overflow=Item(UI.Glyph("\uE712",17),"Outras janelas",delegate{

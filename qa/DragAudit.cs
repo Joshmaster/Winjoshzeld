@@ -23,10 +23,12 @@ namespace Winjoshzeld {
     [DllImport("user32")]static extern IntPtr GetForegroundWindow();
     [DllImport("user32")]static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
     static string receipt=Path.Combine(Prefs.Dir,"receipt");
-    static int right=Forms.Screen.PrimaryScreen.Bounds.Right;
+    static readonly Forms.Screen display=Forms.Screen.AllScreens.OrderBy(s=>(long)s.Bounds.Width*s.Bounds.Height).First();
+    static int right=display.WorkingArea.Right;
+    static int top=display.WorkingArea.Top;
     static void Receiver(){
         var w=new Forms.Form{Text="Winjoshzeld · Drop test",AllowDrop=true,TopMost=true,Width=320,Height=300,
-            StartPosition=Forms.FormStartPosition.Manual,Left=right-360,Top=140};
+            StartPosition=Forms.FormStartPosition.Manual,Left=right-360,Top=top+140};
         w.DragEnter+=delegate(object sender,Forms.DragEventArgs e){
             if(e.Data.GetDataPresent(Forms.DataFormats.FileDrop))e.Effect=Forms.DragDropEffects.Copy;
         };
@@ -53,12 +55,12 @@ namespace Winjoshzeld {
         var folder=Directory.CreateDirectory(Path.Combine(Prefs.Dir,theme)).FullName;
         var names=new[]{"a b.txt","ação 2.txt"}.Select(n=>Path.Combine(folder,n)).ToArray();
         foreach(string p in names)File.WriteAllText(p,"test");
-        var w=new Files(folder){Left=10,Top=50,Width=850,Height=500,WindowStartupLocation=WindowStartupLocation.Manual};
+        var w=new Files(folder){Left=display.WorkingArea.Left/TaskDock.Scale+10,Top=top/TaskDock.Scale+50,Width=850,Height=500,WindowStartupLocation=WindowStartupLocation.Manual};
         UI.Chrome(w);w.Topmost=true;w.Show();
-        var dock=(TaskDock)Activator.CreateInstance(typeof(TaskDock),BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{Forms.Screen.PrimaryScreen},null);
+        var dock=(TaskDock)Activator.CreateInstance(typeof(TaskDock),BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{display},null);
         dock.Show();
         typeof(TaskDock).GetMethod("Refresh",BindingFlags.NonPublic|BindingFlags.Instance).Invoke(dock,new object[]{new Dictionary<IntPtr,string>{{target,"Test receiver"}}});
-        dock.Left=220;dock.Top=570;
+        dock.Left=display.WorkingArea.Left/TaskDock.Scale+220;dock.Top=top/TaskDock.Scale+556;
         w.Activate();Wait(650);
         var list=Field<ListBox>(w,"list");
         var row=(ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
@@ -75,14 +77,14 @@ namespace Winjoshzeld {
             bool cancel=i==2;
             if(via){list.SelectAll();ShowWindowAsync(target,6);Wait(300);Check(IsIconic(target),"minimized");}
             w.Activate();Wait(200);
-            var result=open?icon:new System.Drawing.Point(right-260,230);
+            var result=open?icon:new System.Drawing.Point(right-260,top+230);
             var destination=open?bar:target;
             if(File.Exists(receipt))File.Delete(receipt);
             Exception failure=null;
             var worker=new Thread(delegate(){
                 try{
                     SetCursorPos(start.X,start.Y);Thread.Sleep(120);
-                    if(GetAncestor(WindowFromPoint(start),2)!=source)throw new Exception("source covered "+start+" "+source+" "+GetAncestor(WindowFromPoint(start),2));
+                    if(Forms.Cursor.Position!=start||GetAncestor(WindowFromPoint(start),2)!=source)throw new Exception("source covered "+start+" "+source+" "+GetAncestor(WindowFromPoint(start),2));
                     if(!via&&GetAncestor(WindowFromPoint(result),2)!=destination)throw new Exception("receiver covered");
                     mouse_event(2,0,0,0,UIntPtr.Zero);
                     try{
@@ -126,6 +128,10 @@ namespace Winjoshzeld {
         }
         var app=new App{ShutdownMode=ShutdownMode.OnExplicitShutdown};App.Test=true;
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+        Console.WriteLine(display.DeviceName+" "+display.WorkingArea);
+        if(display.WorkingArea.Width/TaskDock.Scale<1240 || display.WorkingArea.Height/TaskDock.Scale<635){
+            Console.WriteLine("Área insuficiente para testar o arraste sem sobreposição.");return 2;
+        }
         var original=Forms.Cursor.Position;
         using(var child=Process.Start(new ProcessStartInfo(Prefs.Exe,"receiver"){UseShellExecute=false,CreateNoWindow=true})){
             try{

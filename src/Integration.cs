@@ -22,10 +22,20 @@ namespace Winjoshzeld {
         using(var k=Machine.User.OpenSubKey(key))return k==null?null:k.GetValue(name,null,RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
     }
     public static bool Login{get{return Value(run,"Winjoshzeld")==quote+" --dock";}}
+    // Detect a portable installation only when the backed-up shell command
+    // and the Run value refer to the very same executable.
+    internal static bool PortableLogin{
+        get{
+            var command=Value(run,"Winjoshzeld");
+            if(!Folders||command==null||!command.EndsWith("\" --dock",StringComparison.OrdinalIgnoreCase))return false;
+            var path=command.Substring(0,command.Length-" --dock".Length);
+            return String.Equals(Value(paths[0],""),path+" --folder \"%1\"",StringComparison.OrdinalIgnoreCase);
+        }
+    }
     public static bool Folders{get{return File.Exists(backup);}}
     [DllImport("shell32")]static extern void SHChangeNotify(uint ev,uint flags,IntPtr a,IntPtr b);
     public static void Set(bool startup,bool folders){
-        if(Login!=startup)using(var k=Machine.User.CreateSubKey(run)){
+        if(Login!=startup||(!startup&&PortableLogin))using(var k=Machine.User.CreateSubKey(run)){
             if(startup)k.SetValue("Winjoshzeld",quote+" --dock");else k.DeleteValue("Winjoshzeld",false);
         }
         if(folders==Folders)return;

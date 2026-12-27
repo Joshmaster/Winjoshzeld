@@ -12,8 +12,19 @@ using System.Windows.Automation;
 using System.Windows.Media;
 using System.Windows.Threading;
 namespace Winjoshzeld {
-internal static class Audit {
+internal static partial class Audit {
  public static readonly string Root=Path.Combine(Path.GetTempPath(),"wj-case-"+Guid.NewGuid().ToString("N"));
+ public static readonly System.Windows.Forms.Screen Display=System.Windows.Forms.Screen.AllScreens
+    .OrderBy(s=>(long)s.Bounds.Width*s.Bounds.Height).First();
+ static void Locate(Window w){
+    typeof(App).GetMethod("Place",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{w,0});
+ }
+ static void Fits(Window w){
+    Wait(260);
+    var rect=Display.WorkingArea;double scale=TaskDock.Scale;
+    Check(w.Left*scale>=rect.Left-1&&w.Top*scale>=rect.Top-1&&(w.Left+w.ActualWidth)*scale<=rect.Right+1&&
+        (w.Top+w.ActualHeight)*scale<=rect.Bottom+1,w.GetType().Name+" dentro da área útil "+w.Left+","+w.Top+" "+w.ActualWidth+"x"+w.ActualHeight);
+ }
  static int errors,checks;
  static string last;
  public static bool Cmd(string s){last=s;return true;}
@@ -79,7 +90,7 @@ internal static class Audit {
  static void Click(Window w,string name){Click(Find(w,name));}
  static void Menu(MenuItem m){m.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));Wait();}
  static void Panel(){
-    App.Settings();Wait();var w=WindowOf<Dashboard>();
+    App.Settings();Wait();var w=WindowOf<Dashboard>();Fits(w);
     var card=Find(w,Prefs.Theme);
     var wave=(Border)card.Template.FindName("wave",card);
     bool motion=Prefs.Motion;
@@ -96,6 +107,13 @@ internal static class Audit {
     }
     foreach(string s in new[]{"Zonai","Sheikah",Prefs.Theme}){Click(w,s);Check(Field<string>(w,"theme")==s,"tema "+s);}
     foreach(int i in new[]{30,60,75}){Click(w,i.ToString());Check(Field<int>(w,"fps")==i,"fps "+i);}
+    var opts=Field<StackPanel>(w,"options");
+    var scroller=All<ScrollViewer>(w).First(s=>s.Content==opts);
+    scroller.ScrollToBottom();Wait(120);
+    var lastBox=Field<CheckBox>(w,"folders");
+    var point=lastBox.TranslatePoint(new Point(5,lastBox.ActualHeight*.5),scroller);
+    Check(point.Y>0&&point.Y<scroller.ActualHeight,"última opção alcançável no painel");
+    scroller.ScrollToTop();Wait(60);
     foreach(var c in All<CheckBox>(w).ToArray()){
         bool? state=c.IsChecked;c.IsChecked=!state;Check(c.IsChecked!=state,((TextBlock)c.Content).Text);c.IsChecked=state;
     }
@@ -119,8 +137,11 @@ internal static class Audit {
     Prefs.Replace=Prefs.Resident=false;Prefs.Multi=Prefs.Motion=Prefs.Lift=Prefs.NewWindow=true;
  }
  static void Start(){
-    App.Menu(false);Wait(250);var w=WindowOf<Launcher>();
+    App.Menu(false);Wait(250);var w=WindowOf<Launcher>();Fits(w);
     for(int i=0;i<80&&(bool)typeof(Launcher).GetField("pending",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);i++)Wait(100);
+    var fps=Art.Frames;var skipped=Art.Skipped;
+    var sample=System.Diagnostics.Stopwatch.StartNew();Wait(1600);sample.Stop();
+    Console.WriteLine("ANIMATION "+Prefs.Theme+" updates/s="+((Art.Frames-fps)/sample.Elapsed.TotalSeconds).ToString("0.0")+" lock skips="+(Art.Skipped-skipped));
     Click(w,"Ordem alfabética");Click(w,"Por categoria");Check(true,"modos");
     var cats=All<Button>(w).Where(b=>Label(b).EndsWith("  ›")).Select(Label).ToArray();
     foreach(var name in cats){Click(w,name);Click(w,"Voltar");Check(true,name);}
@@ -147,14 +168,14 @@ internal static class Audit {
     App.Menu(false);Wait();Click(WindowOf<Launcher>(),"Arquivos");Check(WindowOf<Files>()!=null,"arquivos");
  }
  static void Panels(){
-    App.Popup(new CalendarPanel());var cal=WindowOf<CalendarPanel>();Wait();
+    App.Popup(new CalendarPanel());var cal=WindowOf<CalendarPanel>();Fits(cal);
     foreach(var label in new[]{"›","‹"}){
         Click(cal,label);
         string expected=DateTime.Today.AddMonths(label=="›"?1:0).ToString("MMMM yyyy",new System.Globalization.CultureInfo("pt-BR"));
         Check(All<TextBlock>(cal).Any(t=>t.Text==expected),expected);
     }
     Click(cal,"✕");Check(!cal.IsVisible,"fechar calendário");
-    var w=new Quick();App.Popup(w);Wait();
+    var w=new Quick();App.Popup(w);Fits(w);
     foreach(var name in new[]{"Rede","Tela","Bluetooth","Saída de áudio"}){last=null;Click(w,name);Check(last!=null&&last.StartsWith("ms-settings:"),name+" "+last);}
     var mute=All<Button>(w).First(b=>b.ToolTip as string=="Ativar ou silenciar o som");
     Click(mute);Check(Audio.mute,"mudo");Click(mute);Check(!Audio.mute,"som");
@@ -197,7 +218,7 @@ internal static class Audit {
     var path=Path.Combine(dir,"texto.txt");
     File.WriteAllText(Path.Combine(folder,"teste.txt"),"audit");
     File.WriteAllText(path,"audit");
-    var w=new Files(dir);UI.Chrome(w);w.Show();w.Activate();Ready(w);
+    var w=new Files(dir);UI.Chrome(w);Locate(w);w.Show();w.Activate();Ready(w);
     var list=Field<ListBox>(w,"list");
     var filter=Field<TextBox>(w,"filter");
     Select(list,"Pasta teste");filter.Focus();deleteFlags=0;
@@ -221,11 +242,76 @@ internal static class Audit {
     Check(deleteFlags==0,"exclusão ignorada sem seleção");
     w.Close();
  }
+ static void RefreshTests(){
+    var dir=Directory.CreateDirectory(Path.Combine(Root,"refresh-"+Prefs.Theme)).FullName;
+    for(int i=0;i<300;i++)File.WriteAllText(Path.Combine(dir,"item-"+i.ToString("000")+".txt"),"audit");
+    var w=new Files(dir);UI.Chrome(w);Locate(w);w.Show();w.Activate();Ready(w);Fits(w);
+    var list=Field<ListBox>(w,"list");var scroll=All<ScrollViewer>(list).First();
+    var address=Field<TextBox>(w,"address");
+    scroll.ScrollToVerticalOffset(145);Wait(110);
+    double y=scroll.VerticalOffset;
+    Check(y>100,"rolagem inicial");
+    Call(w,"EditAddress");address.Text="caminho em edição";
+    File.WriteAllText(Path.Combine(dir,"z.txt"),"novo");
+    for(int i=0;i<40&&list.Items.Count!=301;i++)Wait(70);
+    Ready(w);
+    Check(list.Items.Count==301,"alteração externa detectada");
+    Check(address.IsVisible&&address.Text=="caminho em edição"&&address.IsKeyboardFocusWithin,"endereço preservado durante atualização");
+    Check(Math.Abs(scroll.VerticalOffset-y)<1,"posição da lista após atualização externa "+scroll.VerticalOffset);
+    Call(w,"EndEdit");list.Focus();
+    scroll.ScrollToVerticalOffset(145);Wait(110);
+    Select(list,"item-150.txt");
+    PressKey(w,Key.F5,ModifierKeys.None);Wait(110);
+    Check(list.SelectedItems.Count==1&&Field<TextBlock>(w,"heading").Text=="item-150.txt","F5 preserva seleção");
+    Check(Math.Abs(scroll.VerticalOffset-y)<1,"F5 preserva rolagem "+scroll.VerticalOffset);
+    list.UnselectAll();list.SelectAll();
+    var clock=System.Diagnostics.Stopwatch.StartNew();Call(w,"Filter");clock.Stop();
+    Console.WriteLine("REFRESH 301 itens selecionados ms="+clock.ElapsedMilliseconds);
+    Check(list.SelectedItems.Count==301,"seleção completa após atualizar");
+    File.WriteAllText(Path.Combine(dir,"nao-selecionar.txt"),"audit");
+    for(int i=0;i<40&&list.Items.Count!=302;i++)Wait(70);
+    Ready(w);
+    var arrival=list.Items.Cast<object>().Single(o=>o.GetType().GetProperty("Name").GetValue(o,null).ToString()=="nao-selecionar.txt");
+    Check(list.Items.Count==302&&list.SelectedItems.Count==301&&!list.SelectedItems.Contains(arrival),"novos arquivos fora da seleção");
+    list.UnselectAll();
+    list.Focus();
+    PressKey(w,Key.F,ModifierKeys.Control);
+    var filter=Field<TextBox>(w,"filter");
+    Check(filter.IsKeyboardFocusWithin,"Ctrl+F foca o filtro");
+    filter.Text="pesquisa";File.WriteAllText(Path.Combine(dir,"PESQUISA ação.txt"),"audit");
+    for(int i=0;i<40&&list.Items.Count!=1;i++)Wait(70);
+    Ready(w);
+    Check(filter.IsKeyboardFocusWithin&&filter.Text=="pesquisa"&&list.Items.Count==1,"filtro preservado e aplicado a arquivo novo");
+    filter.Clear();list.Focus();
+    PressKey(w,Key.L,ModifierKeys.Control);
+    Check(address.IsKeyboardFocusWithin&&address.SelectedText==dir,"Ctrl+L seleciona endereço completo");
+    Call(w,"EndEdit");list.Focus();
+    var one=Directory.CreateDirectory(Path.Combine(dir,"um")).FullName;
+    var two=Directory.CreateDirectory(Path.Combine(dir,"dois")).FullName;
+    w.OpenHere(one);w.OpenHere(two);Ready(w);
+    Check(Field<string>(w,"current")==two,"duas navegações seguidas");
+    Call(w,"History",-1);Ready(w);
+    Check(Field<string>(w,"current")==dir,"histórico após navegação concorrente");
+    w.Width=810;w.Height=450;Wait(120);Fits(w);
+    PressKey(w,Key.H,ModifierKeys.Control);
+    Check(!Field<bool>(w,"hidden"),"Ctrl+H oculta");
+    PressKey(w,Key.H,ModifierKeys.Control);
+    Check(Field<bool>(w,"hidden"),"Ctrl+H mostra");
+    var lastPlace=Field<Dictionary<string,Button>>(w,"places").Values.Last();
+    lastPlace.BringIntoView();Wait(100);
+    var pos=lastPlace.TranslatePoint(new Point(5,lastPlace.ActualHeight*.5),w);
+    Check(pos.Y>0&&pos.Y<w.ActualHeight&&lastPlace.IsVisible,"última unidade alcançável por rolagem");
+    foreach(var label in new[]{"+ Pasta","Detalhes","✓ Ocultos","Excluir"}){
+        var b=Find(w,label);
+        var p=b.TranslatePoint(new Point(b.ActualWidth,b.ActualHeight),w);
+        Check(b.ActualWidth>0&&p.X<=w.ActualWidth&&p.Y<=w.ActualHeight,"janela mínima "+label);
+    }
+ }
  static void FileTests(){
     var dir=Directory.CreateDirectory(Path.Combine(Root,Prefs.Theme)).FullName;
     string src=Path.Combine(dir,"a.txt"),dst=Path.Combine(dir,"Destino"),hidden=Path.Combine(dir,"oculto");
     File.WriteAllText(src,"audit");File.WriteAllText(hidden,"x");File.SetAttributes(hidden,FileAttributes.Hidden);
-    var w=new Files(dir);UI.Chrome(w);w.Show();Ready(w);var list=Field<ListBox>(w,"list");
+    var w=new Files(dir);UI.Chrome(w);Locate(w);w.Show();Ready(w);var list=Field<ListBox>(w,"list");
     var filter=Field<TextBox>(w,"filter");
     Check(!Find(w,"Excluir").IsEnabled&&!Find(w,"Renomear").IsEnabled&&!Find(w,"Copiar").IsEnabled,"ações sem seleção");
     filter.Text="a.txt";Check(list.Items.Count==1,"filtro");filter.Clear();
@@ -311,7 +397,7 @@ internal static class Audit {
     if(expected)Check(runes[0].Visibility==Visibility.Collapsed,"runa recolhida "+label);
  }
  static void DockTest(){
-    var dock=(TaskDock)Activator.CreateInstance(typeof(TaskDock),BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{System.Windows.Forms.Screen.PrimaryScreen},null);
+    var dock=(TaskDock)Activator.CreateInstance(typeof(TaskDock),BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{Display},null);
     var row=(StackPanel)((Border)dock.Content).Child;
     var controls=row.Children.OfType<Button>().ToArray();
     Check(controls.Length==8,"controles da barra");
@@ -320,6 +406,7 @@ internal static class Audit {
     var windows=new Dictionary<IntPtr,string>();
     for(int i=0;i<100;i++)windows[new IntPtr(-5000-i)]="Teste "+i;
     Call(dock,"Refresh",windows);
+    dock.Show();Fits(dock);
     var overflow=Field<Button>(dock,"overflow");Check(overflow.Visibility==Visibility.Visible,"outras janelas");
     Click(overflow);last=null;Menu((MenuItem)Overflow.Items[0]);Check(last=="pick","selecionar excedente");
     windows.Clear();Call(dock,"Refresh",windows);Check(overflow.Visibility==Visibility.Collapsed,"remover excedentes");
@@ -365,8 +452,8 @@ internal static class Audit {
     App.Exiting=true;dock.Close();App.Exiting=false;
  }
  static void Desktop(){
-    DesktopMenu.Open(70,80);Wait(90);
-    var w=WindowOf<DesktopMenu>();
+    DesktopMenu.Open(Display.WorkingArea.Left+70,Display.WorkingArea.Top+80);Wait(90);
+    var w=WindowOf<DesktopMenu>();Fits(w);
     Func<string[]> rows=()=>All<Button>(w).Where(b=>b.IsEnabled).Select(b=>AutomationProperties.GetName(b)).ToArray();
     foreach(string label in rows()){
         last=null;Click(w,label);
@@ -374,16 +461,21 @@ internal static class Audit {
             Check(rows().Length>1,"submenu "+label);
             Click(w,rows()[0]);Check(rows().Contains("Mostrar mais opções"),"voltar "+label);
         }else{
-            Check(last!=null,"simulação "+label);DesktopMenu.Open(70,80);Wait();w=WindowOf<DesktopMenu>();
+            Check(last!=null,"simulação "+label);DesktopMenu.Open(Display.WorkingArea.Left+70,Display.WorkingArea.Top+80);Wait();w=WindowOf<DesktopMenu>();
         }
     }
  }
  [STAThread] public static int Main(){
     Directory.CreateDirectory(Root);App.Test=true;var app=new App{ShutdownMode=ShutdownMode.OnExplicitShutdown};
     SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
+    Console.WriteLine("Monitor "+Display.DeviceName+" "+Display.WorkingArea+" scale "+TaskDock.Scale);
     foreach(string theme in new[]{"Sheikah","Zonai"}){
         Prefs.Theme=theme;UI.Apply();Console.WriteLine(theme);
-        Group("painel",Panel);Group("iniciar",Start);Group("controles",Panels);Group("arquivos",FileTests);Group("exclusão",DeleteTests);Group("desktop",Desktop);Group("barra",DockTest);
+        Group("filtros",FilterChecks);
+        if(Environment.GetEnvironmentVariable("WJ_FILTER_ONLY")=="1")continue;
+        Group("foco e leitura",FocusRefresh);Group("foco iniciar",StartFocus);
+        if(Environment.GetEnvironmentVariable("WJ_FOCUS_ONLY")=="1")continue;
+        Group("painel",Panel);Group("iniciar",Start);Group("controles",Panels);Group("arquivos",FileTests);Group("exclusão",DeleteTests);Group("atualização",RefreshTests);Group("desktop",Desktop);Group("barra",DockTest);
     }
     Console.WriteLine("checks="+checks+" failures="+errors);
     app.Shutdown();return errors==0?0:1;

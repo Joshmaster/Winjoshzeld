@@ -19,7 +19,7 @@ using System.Windows.Threading;
 namespace Winjoshzeld
 {
     // A window owns its own navigation, selection, watcher and short-lived listing.
-    internal sealed class Files : Window
+    internal sealed partial class Files : Window
     {
         sealed class Entry
         {
@@ -31,7 +31,11 @@ namespace Winjoshzeld
             public string Kind { get; set; }
             public string Modified { get { return Date == default(DateTime) ? "" : Date.ToString("dd/MM/yyyy  HH:mm"); } }
             public string Size { get { return Bytes < 0 ? "" : FormatSize(Bytes); } }
-            public bool VirtualDrive;
+            public bool VirtualDrive,Link;
+            string folded;
+            public string ParentLabel;
+            public string SearchName { get {return folded??(folded=Fold(Name??""));} }
+            public string DisplayName {get{return ParentLabel==null?Name:Name+"   ·   "+ParentLabel;}}
             public ImageSource Glyph { get { try { return VirtualDrive?null:UI.Icon(Path,16); } catch { return null; } } }
         }
 
@@ -72,7 +76,15 @@ namespace Winjoshzeld
         List<Entry> rows = new List<Entry>();
         string current;
         bool descending, hidden=true, showPane=true, busy, loading, closed;
-        int sort, request;
+        int sort, request, queuedRefresh;
+        enum ReadSource { Navigation, Watcher, Manual, Operation }
+        // Per-window diagnostics only. Never persist folder names or input.
+        internal event Action<int,string,string,string> ReadState;
+        void TraceRead(int id, ReadSource source,string phase,string path){
+            var notify=ReadState;
+            if(notify!=null)notify(id,source.ToString(),phase,path);
+        }
+        Button compactSort;
         Button prev, next, up, toggle, create, cut, copy, paste, rename, delete, detailsButton;
         Grid headers;
         FileSystemWatcher watcher;
@@ -106,12 +118,22 @@ namespace Winjoshzeld
             status.Margin=new Thickness(12,8,4,0);status.Background=UI.Bg;
             status.Foreground=UI.Muted;
             status.TextTrimming=TextTrimming.CharacterEllipsis;
-            Dock(frame,status,System.Windows.Controls.Dock.Bottom);
+            var footer=new DockPanel();
+            compactSort=ActionButton("","Ordem",delegate{descending=!descending;Filter();});
+            System.Windows.Automation.AutomationProperties.SetAutomationId(compactSort,"Files.Sort");
+            compactSort.Foreground=UI.Gold;compactSort.Height=25;compactSort.Padding=new Thickness(5,1,5,1);
+            Dock(footer,compactSort,System.Windows.Controls.Dock.Right);
+            footer.Children.Add(status);
+            Dock(frame,footer,System.Windows.Controls.Dock.Bottom);
             Dock(frame,Headers(),System.Windows.Controls.Dock.Top);
             frame.Children.Add(BuildList());
             SizeChanged+=delegate { ResizeView(); };
             PreviewKeyDown+=Keys;
-            refresh.Tick+=delegate { refresh.Stop(); if(!busy) Reload(); };
+            refresh.Tick+=delegate {
+                if(loading||busy)return;
+                refresh.Stop();
+                if(!closed&&current!=null)LoadLocation(current,0,ReadSource.Watcher);
+            };
             checkDrives.Tick+=delegate { if(!loading&&!busy&&GetLogicalDrives()!=driveMask)RefreshDrives(); };
             Closed+=delegate { closed=true; ++request; checkDrives.Stop(); StopWatching(); if(cancel!=null) cancel.Cancel(); };
             Loaded+=delegate { ResizeView(); Navigate(path,0);checkDrives.Start(); };
@@ -139,19 +161,21 @@ namespace Winjoshzeld
             prev=ActionButton("←","Voltar (Alt + Esquerda)",delegate { History(-1); });
             next=ActionButton("→","Avançar (Alt + Direita)",delegate { History(1); });
             up=ActionButton("↑","Pasta superior (Alt + Cima)",ParentFolder);
-            foreach(var b in new[]{prev,next,up,ActionButton("↻","Atualizar (F5)",Reload)})
+            foreach(var b in new[]{prev,next,up,ActionButton("↻","Atualizar (F5)",ManualRefresh)})
                 Dock(bar,b,System.Windows.Controls.Dock.Left);
-            var search=new DockPanel { Width=226, Margin=new Thickness(8,0,0,0) };
-            var hint=UI.Text("Filtrar",12);
-            hint.Foreground=UI.Muted; hint.VerticalAlignment=VerticalAlignment.Center;
-            hint.Margin=new Thickness(3,0,7,0);
-            Dock(search,hint,System.Windows.Controls.Dock.Left);
-            filter.ToolTip="Filtrar por nome nesta pasta (Ctrl + F)";
+            var search=new DockPanel { Width=304, Margin=new Thickness(8,0,0,0) };
+            allFilters=ActionButton("Filtros ▾","Filtros avançados",delegate{FilterMenu(allFilters,-1);});
+            allFilters.Padding=new Thickness(6,3,6,3);
+            System.Windows.Automation.AutomationProperties.SetAutomationId(allFilters,"Files.Filters");
+            Dock(search,allFilters,System.Windows.Controls.Dock.Left);
+            filter.ToolTip="Ctrl + F · Nome, *.txt, tipo:pdf, tamanho:>1MB ou data:hoje. Esc limpa.";
+            filter.MaxLength=512;
+            System.Windows.Automation.AutomationProperties.SetName(filter,"Filtrar arquivos e pastas");
             filter.VerticalContentAlignment=VerticalAlignment.Center;
             filter.Height=34;
             filter.TextChanged+=delegate { if(!loading) Filter(); };
             filter.KeyDown+=delegate(object sender,KeyEventArgs e) {
-                if(e.Key==Key.Escape) { filter.Clear(); list.Focus(); e.Handled=true; }
+                if(e.Key==Key.Escape) { ClearFilters(); list.Focus(); e.Handled=true; }
             };
             search.Children.Add(filter);
             Dock(bar,search,System.Windows.Controls.Dock.Right);
@@ -172,13 +196,27 @@ namespace Winjoshzeld
                     if(String.Equals(dest,"Este Computador",StringComparison.OrdinalIgnoreCase)||String.Equals(dest,"Meu Computador",StringComparison.OrdinalIgnoreCase))dest=Computer;
                     try {
                         if(dest!=Computer&&dest.Length!=0 && !System.IO.Path.IsPathRooted(dest) && current!=null) dest=System.IO.Path.Combine(current,dest);
-                        if(File.Exists(dest)) Launch(dest); else Navigate(dest,0);
+                        if(dest.Length==0){status.Text="Informe uma pasta ou arquivo.";address.Focus();}
+                        else if(File.Exists(dest)) Launch(dest); else Navigate(dest,0);
                     } catch(Exception err) { App.Report(err.Message); }
                     e.Handled=true;
                 }
                 if(e.Key==Key.Escape) { EndEdit(); list.Focus(); e.Handled=true; }
             };
-            address.LostKeyboardFocus+=delegate { EndEdit(); };
+            // WPF retains text, selection direction and caret on this window's TextBox.
+            // A switch to another HWND is not a transfer within this focus scope.
+            GotKeyboardFocus+=delegate(object sender,KeyboardFocusChangedEventArgs e){
+                var target=e.NewFocus as DependencyObject;
+                if(address.Visibility==Visibility.Visible && !address.IsKeyboardFocusWithin &&
+                   target!=null && Window.GetWindow(target)==this)EndEdit();
+            };
+            Activated+=delegate{
+                if(address.Visibility!=Visibility.Visible)return;
+                Dispatcher.BeginInvoke(DispatcherPriority.Input,new Action(delegate{
+                    if(IsActive && address.IsVisible && FocusManager.GetFocusedElement(this)==address &&
+                       !address.IsKeyboardFocusWithin)address.Focus();
+                }));
+            };
             grid.Children.Add(address);
             route.Child=grid;
             Dock(bar,ActionButton("✎","Editar endereço (Ctrl + L)",EditAddress),System.Windows.Controls.Dock.Right);
@@ -203,7 +241,6 @@ namespace Winjoshzeld
         }
         void UpdatePath()
         {
-            EndEdit();
             crumbs.Children.Clear();
             Breadcrumb("Início",null);
             if(computer||current!=null){
@@ -262,11 +299,20 @@ namespace Winjoshzeld
             for(int i=1;i<4;i++){
                 bool visible=space>=(i==1?455:i==2?565:305);
                 headers.ColumnDefinitions[i].Width=new GridLength(visible?widths[i]:0);
-                columns[i].Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+                columns[i].Visibility=selectors[i].Visibility=visible?Visibility.Visible:Visibility.Collapsed;
             }
+            ShowOrder();
             if(pane.IsVisible) UpdatePreview();
         }
 
+        void ShowOrder(){
+            bool compact=columns[sort].Visibility!=Visibility.Visible;
+            compactSort.Visibility=compact?Visibility.Visible:Visibility.Collapsed;
+            string order=labels[sort]+(descending?" decrescente":" crescente");
+            compactSort.Content=labels[sort]+(descending?" ↓":" ↑");
+            compactSort.ToolTip=order+" · Inverter ordem";
+            System.Windows.Automation.AutomationProperties.SetName(compactSort,compactSort.ToolTip.ToString());
+        }
         void Place(StackPanel stack,string caption,string path,string glyph=null,string kind="Pasta",long available=-1)
         {
             if(path!=null && (path.Length==0 || places.ContainsKey(path))) return;
@@ -394,7 +440,14 @@ namespace Winjoshzeld
                 b.HorizontalContentAlignment=HorizontalAlignment.Left;
                 b.Background=Brushes.Transparent; b.Foreground=UI.Gold;
                 b.Padding=new Thickness(3); b.BorderThickness=new Thickness(0);
+                b.Margin=new Thickness(0,0,22,0);
                 columns[i]=b; Grid.SetColumn(b,i); grid.Children.Add(b);
+                var selector=ActionButton("▾","Filtrar "+labels[i],delegate{FilterMenu(selectors[index],index);});
+                selector.Background=Brushes.Transparent;selector.Foreground=UI.Gold;
+                selector.Width=22;selector.Padding=selector.Margin=new Thickness(0);
+                selector.HorizontalAlignment=HorizontalAlignment.Right;
+                System.Windows.Automation.AutomationProperties.SetAutomationId(selector,"Files.Filter."+index);
+                selectors[i]=selector;Grid.SetColumn(selector,i);grid.Children.Add(selector);
             }
             return grid;
         }
@@ -421,7 +474,7 @@ namespace Winjoshzeld
             img.SetValue(WidthProperty,16.0); img.SetValue(HeightProperty,16.0); img.SetValue(MarginProperty,new Thickness(1,0,9,0));
             img.SetBinding(Image.SourceProperty,new Binding("Glyph")); row.AppendChild(img);
             var name=new FrameworkElementFactory(typeof(TextBlock));
-            name.SetBinding(TextBlock.TextProperty,new Binding("Name"));
+            name.SetBinding(TextBlock.TextProperty,new Binding("DisplayName"));
             name.SetBinding(ToolTipProperty,new Binding("Path"));
             name.SetValue(TextBlock.TextTrimmingProperty,TextTrimming.CharacterEllipsis);
             name.SetValue(VerticalAlignmentProperty,VerticalAlignment.Center); row.AppendChild(name);
@@ -521,7 +574,8 @@ namespace Winjoshzeld
         {
             Commands();
             int n=list.SelectedItems.Count;
-            if(!loading) status.Text=list.Items.Count+" itens"+(n==0?"":"    ·    "+n+" selecionados");
+            if(!loading)status.Text=filterError??((incomplete?"Parcial · ":"")+list.Items.Count+
+                (HasCriteria||filter.Text.Length>0?" de "+rows.Count:"")+" itens"+(n==0?"":"    ·    "+n+" selecionados"));
             preview.Source=null;
             if(pane.Visibility!=Visibility.Visible) return;
             var item=n==1?list.SelectedItem as Entry:null;
@@ -540,20 +594,37 @@ namespace Winjoshzeld
             if(preview.Source==null) preview.Source=item.Glyph;
             preview.Height=preview.Source!=null && preview.Source.Width>32 ? 160 : 36;
         }
+        string filterError;
         void Filter()
         {
             var selected=list.SelectedItems.Cast<Entry>().Select(x=>x.Path).ToArray();
-            string query=filter.Text.Trim();
-            var filtered=rows.Where(x=>x.Name.IndexOf(query,StringComparison.CurrentCultureIgnoreCase)>=0);
+            Func<Entry,bool> predicate;
+            filterError=null;
+            try{predicate=ParseFilter(filter.Text);}
+            catch(Exception error){
+                if(!(error is FormatException||error is OverflowException))throw;
+                filterError="Filtro inválido · Confira campo e valor";predicate=x=>false;
+            }
+            var today=DateTime.Today;
+            var filtered=rows.Where(predicate);
+            if(HasCriteria)filtered=filtered.Where(x=>MatchesColumns(x,today));
             var ordered=filtered.OrderByDescending(x=>x.Folder);
-            Func<Entry,IComparable> by=e=>sort==1?(IComparable)e.Date:sort==2?(IComparable)e.Kind:sort==3?(IComparable)e.Bytes:e.Name.ToUpperInvariant();
-            var view=(descending?ordered.ThenByDescending(by):ordered.ThenBy(by)).ThenBy(x=>x.Name).ToList();
+            if(sort==0)ordered=descending?ordered.ThenByDescending(x=>x.Name,logical):ordered.ThenBy(x=>x.Name,logical);
+            else{
+                Func<Entry,IComparable> by=e=>sort==1?(IComparable)e.Date:sort==2?(IComparable)e.Kind:e.Bytes;
+                ordered=(descending?ordered.ThenByDescending(by):ordered.ThenBy(by)).ThenBy(x=>x.Name,logical);
+            }
+            var view=ordered.ToList();
+            ShowCriteria();
             for(int i=0;i<4;i++) columns[i].Content=labels[i]+(sort==i?(descending?"  ↓":"  ↑"):"");
+            ShowOrder();
             bool focused=list.IsKeyboardFocusWithin;
             list.ItemsSource=view;
             if(selected.Length>0) {
-                var paths=new HashSet<string>(selected,StringComparer.OrdinalIgnoreCase);
-                foreach(var entry in view.Where(x=>paths.Contains(x.Path))) list.SelectedItems.Add(entry);
+                var paths=new HashSet<string>(selected,StringComparer.Ordinal);
+                // A new arrival must never join an existing selection, even after Ctrl+A.
+                if(view.Count>0&&view.All(x=>paths.Contains(x.Path)))list.SelectAll();
+                else foreach(var entry in view.Where(x=>paths.Contains(x.Path))) list.SelectedItems.Add(entry);
             }
             if(focused&&!list.IsKeyboardFocusWithin)list.Focus();
             UpdatePreview();
@@ -570,7 +641,44 @@ namespace Winjoshzeld
             var parent=Directory.GetParent(current);
             Navigate(parent==null?Computer:parent.FullName,0);
         }
-        void Reload() { if(!loading && !closed) {RefreshDrives();Navigate(LocationKey,0);} }
+        void Reload() { if(!loading && !closed)LoadLocation(LocationKey,0,ReadSource.Operation); }
+        void ManualRefresh(){
+            if(closed)return;
+            if(loading){queuedRefresh++;return;}
+            LoadLocation(LocationKey,0,ReadSource.Manual);
+        }
+        // Logical scrolling uses item units. Sample just before replacing ItemsSource,
+        // so a movement while enumeration is pending wins over the original position.
+        void RefreshView(){
+            var scroll=FindScroll(list);
+            var old=list.ItemsSource as List<Entry>;
+            if(scroll==null||old==null||old.Count==0){Filter();return;}
+            double position=scroll.VerticalOffset;
+            int top=Math.Min(old.Count-1,(int)position);
+            Filter();
+            var items=(List<Entry>)list.ItemsSource;
+            int index=items.FindIndex(x=>x.Path==old[top].Path);
+            if(index<0&&items.Count>0){
+                var remaining=new Dictionary<string,int>(StringComparer.Ordinal);
+                for(int i=0;i<items.Count;i++)remaining[items[i].Path]=i;
+                for(int d=1;d<old.Count;d++){
+                    int found;
+                    if((top+d<old.Count&&remaining.TryGetValue(old[top+d].Path,out found))||
+                       (top>=d&&remaining.TryGetValue(old[top-d].Path,out found))){
+                        index=found;break;
+                    }
+                }
+            }
+            if(index>=0)scroll.ScrollToVerticalOffset(index+position-Math.Floor(position));
+        }
+        static ScrollViewer FindScroll(DependencyObject parent){
+            if(parent is ScrollViewer)return (ScrollViewer)parent;
+            for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){
+                var result=FindScroll(VisualTreeHelper.GetChild(parent,i));
+                if(result!=null)return result;
+            }
+            return null;
+        }
         static List<Entry> Enumerate(string dir,bool includeHidden,CancellationToken token)
         {
             var result=new List<Entry>();
@@ -580,46 +688,80 @@ namespace Winjoshzeld
                     if((info.Attributes & FileAttributes.System)!=0 || (!includeHidden && (info.Attributes & FileAttributes.Hidden)!=0)) continue;
                     bool folder=info is DirectoryInfo;
                     string kind=folder?"Pasta":info.Extension.TrimStart('.').ToUpperInvariant();
-                    result.Add(new Entry { Path=info.FullName,Name=info.Name,Date=info.LastWriteTime,Folder=folder,Kind=kind==""?"Arquivo":kind,Bytes=folder?-1:((FileInfo)info).Length });
+                    result.Add(new Entry { Path=info.FullName,Name=info.Name,Link=(info.Attributes&FileAttributes.ReparsePoint)!=0,Date=info.LastWriteTime,Folder=folder,Kind=kind==""?"Arquivo":kind,Bytes=folder?-1:((FileInfo)info).Length });
                 } catch(IOException) {} catch(UnauthorizedAccessException) {}
             }
             return result;
         }
-        async void Navigate(string dest,int direction)
+        void Navigate(string dest,int direction){queuedRefresh=0;LoadLocation(dest,direction,ReadSource.Navigation);}
+        async void LoadLocation(string dest,int direction,ReadSource source)
         {
             int id=++request;
+            string outcome="Discarded";
+            TraceRead(id,source,"Requested",dest);
             if(cancel!=null) cancel.Cancel();
             cancel=new CancellationTokenSource();
-            CancellationToken token=cancel.Token;
+            var read=cancel;
+            CancellationToken token=read.Token;
             // WPF's disabled ListBox template paints a white rectangle during
             // enumeration. Keep the old rows painted until the new rows arrive.
-            loading=true; Commands();status.ToolTip=null;status.Text="Carregando…"; refresh.Stop(); list.IsHitTestVisible=false;
+            loading=true; Commands();status.ToolTip=null;status.Text="Carregando…"; refresh.Stop();
+            list.IsHitTestVisible=source!=ReadSource.Navigation;
             try {
                 if(String.Equals(dest,"Este Computador",StringComparison.OrdinalIgnoreCase)||String.Equals(dest,"Meu Computador",StringComparison.OrdinalIgnoreCase))dest=Computer;
+                if(source==ReadSource.Manual||source==ReadSource.Operation)RefreshDrives();
                 bool pc=dest==Computer;
                 if(!pc)dest=String.IsNullOrWhiteSpace(dest)?null:new DirectoryInfo(dest).FullName;
                 var includeHidden=hidden;
-                var result=pc?disks:dest==null?home:await Task.Run(()=>Enumerate(dest,includeHidden,token),token);
-                if(id!=request) return;
+                bool tree=recursive&&source!=ReadSource.Navigation&&dest==current&&current!=null;
+                searchingTree=tree;
+                TreeResult matches=null;
+                if(tree){
+                    status.Text="Buscando nas subpastas · Esc cancela";
+                    matches=await Task.Run(()=>SearchTree(dest,includeHidden,token),token);
+                }
+                var result=tree?matches.Items:pc?disks:dest==null?home:await Task.Run(()=>Enumerate(dest,includeHidden,token),token);
+                if(id!=request||closed)return;
+                incomplete=tree&&matches.Incomplete;
+                if(incomplete)status.ToolTip="Resultados parciais. Limite de 50.000 itens ou subpastas inacessíveis.";
+                recursive=tree;
                 bool changing=dest!=LocationKey;
                 bool animate=changing&&(current!=null||rows.Count>0);
                 if(changing) {
                     if(direction==0) { if(rows.Count>0 || LocationKey!=null) back.Push(LocationKey); forward.Clear(); }
                     if(direction<0) { back.Pop(); forward.Push(LocationKey); }
                     if(direction>0) { forward.Pop(); back.Push(LocationKey); }
+                    foreach(var group in criteria)group.Clear();
                     computer=pc;current=pc?null:dest; filter.Clear(); list.UnselectAll();
                 }
                 rows=result; loading=false;
-                UpdatePath(); Filter(); Watch();
+                // A watcher update only replaces rows. It must not dismiss an address
+                // edit, rebuild the drives, or move the reader back to the first item.
+                if(source==ReadSource.Navigation){
+                    if(address.IsVisible){EndEdit();if(IsActive)list.Focus();}
+                    UpdatePath();
+                }
+                if(changing)Filter();else RefreshView();
+                if(changing||watcher==null||watcher.IncludeSubdirectories!=recursive)Watch();
                 if(animate)UI.Enter(list,7,145,1,.62);
-                if(list.Items.Count>0 && list.SelectedIndex<0) list.ScrollIntoView(list.Items[0]);
+                if(changing && list.Items.Count>0) list.ScrollIntoView(list.Items[0]);
+                outcome="Completed";
             } catch(OperationCanceledException) {}
             catch(Exception err) {
                 if(id!=request) return;
+                outcome="Failed";
                 if(current==null) { rows=computer?disks:home; UpdatePath(); Filter(); }
                 status.Text="Não foi possível abrir. "+err.Message;
                 status.ToolTip=err.Message;
-            } finally { if(id==request) { list.IsHitTestVisible=true; loading=false;Commands(); } }
+            } finally {
+                if(cancel==read)cancel=null;
+                read.Dispose();
+                TraceRead(id,source,outcome,dest);
+                if(id==request){
+                    searchingTree=false;list.IsHitTestVisible=true;loading=false;Commands();
+                    if(!closed&&queuedRefresh>0){queuedRefresh--;ManualRefresh();}
+                }
+            }
         }
         void StopWatching()
         {
@@ -631,7 +773,7 @@ namespace Winjoshzeld
             StopWatching();
             if(current==null) return;
             try {
-                watcher=new FileSystemWatcher(current);
+                watcher=new FileSystemWatcher(current){IncludeSubdirectories=recursive};
                 watcher.NotifyFilter=NotifyFilters.FileName|NotifyFilters.DirectoryName|NotifyFilters.LastWrite|NotifyFilters.Size;
                 watcher.Created+=Changed; watcher.Renamed+=Changed; watcher.Deleted+=Changed; watcher.Changed+=Changed;
                 watcher.EnableRaisingEvents=true;
@@ -640,7 +782,7 @@ namespace Winjoshzeld
         void Changed(object sender,FileSystemEventArgs args)
         {
             Dispatcher.BeginInvoke(new Action(delegate {
-                if(sender!=watcher || loading || closed) return;
+                if(sender!=watcher || closed) return;
                 if(busy){changedWhileBusy=true;return;}
                 refresh.Stop(); refresh.Start();
             }));
@@ -670,6 +812,7 @@ namespace Winjoshzeld
             var entry=list.SelectedItem as Entry;
             if(entry!=null) {
                 Command("Abrir","Enter",OpenSelected,true);
+                if(entry.ParentLabel!=null)Command("Abrir local do item","",delegate{OpenHere(System.IO.Path.GetDirectoryName(entry.Path));},true);
                 if(entry.Folder) Command(Prefs.NewWindow?"Abrir aqui":"Abrir em nova janela","",delegate {
                     if(Prefs.NewWindow) OpenHere(entry.Path); else App.NewFolderWindow(entry.Path);
                 },true);
@@ -687,7 +830,7 @@ namespace Winjoshzeld
                 Command("Nova pasta","Ctrl+Shift+N",delegate { NameDialog(null); },true);
                 Command("Colar","Ctrl+V",Paste,true);
             }
-            Command("Atualizar","F5",Reload,true);
+            Command("Atualizar","F5",ManualRefresh,true);
             if(current!=null)Command(hidden?"Ocultar itens ocultos":"Mostrar itens ocultos","Ctrl+H",ToggleHidden,true);
             context.Separator();
             if(entry==null&&current==null)Command("Configurações avançadas do sistema","",AdvancedProperties,true);
@@ -771,7 +914,7 @@ namespace Winjoshzeld
         void NameDialog(Entry entry)
         {
             if(current==null || loading || busy) return;
-            string parent=current;
+            string parent=entry==null?current:System.IO.Path.GetDirectoryName(entry.Path);
             var dlg=new Window { Owner=this, Background=UI.Bg, Foreground=UI.Fg, Width=420, SizeToContent=SizeToContent.Height,
                 WindowStartupLocation=WindowStartupLocation.CenterOwner,Title=entry==null?"Nova pasta":"Renomear",ResizeMode=ResizeMode.NoResize };
             var stack=new StackPanel { Margin=new Thickness(20) }; dlg.Content=stack;
@@ -805,7 +948,15 @@ namespace Winjoshzeld
         }
         string[] Selected()
         {
-            return list.SelectedItems.Cast<Entry>().Select(x=>x.Path).ToArray();
+            var chosen=list.SelectedItems.Cast<Entry>().ToArray();
+            if(!recursive||chosen.Length<2)return chosen.Select(x=>x.Path).ToArray();
+            // A selected folder already carries its descendants in a shell operation.
+            var parents=new HashSet<string>(chosen.Where(x=>x.Folder).Select(x=>x.Path),StringComparer.Ordinal);
+            return chosen.Where(x=>{
+                for(string p=System.IO.Path.GetDirectoryName(x.Path);!String.IsNullOrEmpty(p)&&p!=current;
+                    p=System.IO.Path.GetDirectoryName(p))if(parents.Contains(p))return false;
+                return true;
+            }).Select(x=>x.Path).ToArray();
         }
         void Copy(bool cut)
         {
@@ -882,6 +1033,15 @@ namespace Winjoshzeld
         {
             var mods=Keyboard.Modifiers;
             var key=e.Key==Key.System?e.SystemKey:e.Key;
+            if(mods==ModifierKeys.None&&key==Key.Escape&&!address.IsKeyboardFocusWithin&&
+                (recursive||HasCriteria||filter.Text.Length>0)){
+                ClearFilters();list.Focus();e.Handled=true;return;
+            }
+            if(mods==ModifierKeys.None && key==Key.F5){
+                e.Handled=true;
+                if(!e.IsRepeat)ManualRefresh();
+                return;
+            }
             if(mods==ModifierKeys.Control && key==Key.L) EditAddress();
             else if(mods==ModifierKeys.Control && key==Key.F) { filter.Focus(); filter.SelectAll(); }
             else if(address.IsKeyboardFocusWithin || filter.IsKeyboardFocusWithin) return;
@@ -908,7 +1068,6 @@ namespace Winjoshzeld
             else if(mods==ModifierKeys.Control && key==Key.A) { list.Focus();list.SelectAll(); }
             else if(mods!=ModifierKeys.None) return;
             else if(key==Key.F2) Rename();
-            else if(key==Key.F5) Reload();
             else if(key==Key.Back) ParentFolder();
             else if(key==Key.Enter && list.IsKeyboardFocusWithin) OpenSelected();
             else return;

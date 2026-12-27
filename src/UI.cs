@@ -121,7 +121,6 @@ namespace Winjoshzeld {
         public double start,depth,from,next;
     }
     static readonly List<Pulse> pulses=new List<Pulse>();
-    public static bool Pressing {get{return pulses.Count>0;}}
     static readonly System.Diagnostics.Stopwatch motionClock=System.Diagnostics.Stopwatch.StartNew();
     static void DrawPress(object sender,EventArgs args){
         double now=motionClock.Elapsed.TotalMilliseconds,step=1000.0/Prefs.Fps;
@@ -188,7 +187,7 @@ namespace Winjoshzeld {
     }
     public static TextBlock Text(string text,double size){return new TextBlock{Text=text,Foreground=Fg,FontSize=size,VerticalAlignment=VerticalAlignment.Center};}
     public static Border Panel(){return new Border{CornerRadius=new CornerRadius(12),BorderBrush=Line,BorderThickness=new Thickness(1),Background=Surface};}
-    public static FrameworkElement Art(string name){return new Art(name);}
+    public static FrameworkElement Art(string name){return name=="vigilia"?Winjoshzeld.Art.Backdrop():new Art(name);}
     public static TextBlock Glyph(string code,double size){var t=Text(code,size);t.FontFamily=new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");return t;}
     public static void Motion(UIElement target, DependencyProperty prop,double to,int ms){
         if(Prefs.Motion && SystemParameters.ClientAreaAnimation)target.BeginAnimation(prop,Timed(new DoubleAnimation(to,TimeSpan.FromMilliseconds(ms)){EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}}));

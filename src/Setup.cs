@@ -41,7 +41,7 @@ namespace Winjoshzeld {
     SetupWindow(bool uninstall){
         remove=uninstall;update=Machine.Installed;
         trust=update&&Signature.Managed;
-        visuals=!update||Machine.Visuals;folders=!update||Integration.Folders;startup=Integration.Login;
+        visuals=!update||Machine.Visuals;folders=!update||Integration.Folders;startup=Integration.Login||(!update&&Integration.PortableLogin);
         Title="Winjoshzeld   ·   "+(remove?"Desinstalação":"Instalação");
         Width=Math.Min(896,SystemParameters.WorkArea.Width-12);Height=Math.Min(684,SystemParameters.WorkArea.Height-16);
         ResizeMode=ResizeMode.CanMinimize;WindowStartupLocation=WindowStartupLocation.CenterScreen;
@@ -119,7 +119,7 @@ namespace Winjoshzeld {
         SelectTheme(Prefs.Theme);
         var head=new StackPanel{VerticalAlignment=VerticalAlignment.Top,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,height*.26,0,0),IsHitTestVisible=false};
         var word=Label("Winjoshzeld",Width<740?24:32,UI.Paint("#FFF3D5"),true);word.HorizontalAlignment=HorizontalAlignment.Center;head.Children.Add(word);
-        var version=Label("WINDOWS 11    /    x64    ·    "+Machine.Version,11,UI.Paint("#F0C67A"),true);
+        var version=Label("WINDOWS 11    /    x64    ·    "+Machine.Version+"    ·    TESTE LOCAL",11,UI.Paint("#F0C67A"),true);
         version.HorizontalAlignment=HorizontalAlignment.Center;version.Margin=new Thickness(0,5,0,0);head.Children.Add(version);
         var prompt=Label(done?"◆":remove?"Desinstalação":review?"Revisar instalação":"Escolha seu tema",14,UI.Paint("#C1E2E0"),false);
         prompt.HorizontalAlignment=HorizontalAlignment.Center;prompt.Margin=new Thickness(0,16,0,0);head.Children.Add(prompt);
@@ -154,7 +154,7 @@ namespace Winjoshzeld {
             options.Children.Add(Label(Signature.Release?"Josh   ·   Assinatura própria verificada":"Desenvolvimento   ·   Sem assinatura",19,UI.Gold,true));
             if(Signature.Release){
                 options.Children.Add(Label("Certificado SHA-256   "+Signature.Fingerprint,12,UI.Muted));
-                options.Children.Add(Label("A assinatura identifica a chave usada. O Windows pode exibir alertas. Confira a impressão digital na página da versão.",13,UI.Muted));
+                options.Children.Add(Label("Certificado autoassinado para testes locais. O Windows pode exibir alertas. Confira a impressão digital no relatório da compilação.",13,UI.Muted));
             }
             bool changes=visuals||folders||startup||update||Integration.Folders;
             Action refresh=delegate{go.IsEnabled=accepted&&(!changes||authorized);};

@@ -40,11 +40,18 @@ namespace Winjoshzeld {
             Assert(!Integration.Folders&&!Machine.Visuals&&Equals(Machine.Read(theme,"AppsUseLightTheme"),1),"opt out");
             Machine.Change(true,false,false,false);
             Integration.Executable=Prefs.Exe;
-            Integration.Set(false,true);
-            Machine.Change(false,true,true,false);
+            Integration.Set(true,true);
+            Integration.Executable=Machine.Target;
+            Assert(!Integration.Login&&Integration.PortableLogin,"portable startup recognized");
+            Prefs.Motion=false;Prefs.Fps=30;Prefs.Save();
+            Machine.Change(false,true,true,Integration.PortableLogin);
+            Prefs.Read();
+            Assert(Integration.Login&&!Prefs.Motion&&Prefs.Fps==30,"portable startup and profile preserved");
+            Machine.Change(false,true,true,Integration.Login);
+            Assert(Integration.Login,"update preserves startup");
             Assert(((string)Machine.Read(Integration.paths[0],"")).Contains(Machine.Target),"portable migration");
             Machine.Change(true,false,false,false);
-            Assert(Equals(Machine.Read(Integration.paths[0],""),"%SystemRoot%\\explorer.exe"),"restore after migration");
+            Assert(!Integration.Login&&Equals(Machine.Read(Integration.paths[0],""),"%SystemRoot%\\explorer.exe"),"restore after migration");
             return 0;
         }catch(Exception e){File.AppendAllText(log,e.ToString());return 1;}
         finally{
