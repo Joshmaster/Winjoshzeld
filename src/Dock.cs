@@ -213,6 +213,60 @@ namespace Winjoshzeld {
         if(idle.TryGetValue(h,out pin))pin.Open();
         else Pick(h);
     }
+    void BindFileTarget(Control item,IntPtr handle){
+        item.AllowDrop=true;
+        var dwell=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(420)};
+        bool tracking=false,canOpen=false;
+        int expected=0;
+        BarPin target=null;
+        Action reset=delegate{
+            dwell.Stop();
+            if(!tracking)return;
+            tracking=canOpen=false;
+            target=null;
+            item.ClearValue(BorderBrushProperty);
+            if(item is Button)item.BorderThickness=new Thickness(0);
+        };
+        dwell.Tick+=delegate{
+            dwell.Stop();
+            int pid;
+            if(!tracking||!item.IsVisible||!owners.ContainsKey(handle)||
+                GetWindowThreadProcessId(handle,out pid)==0||pid!=expected)return;
+            // Pick toggles an active window. Hover must never minimize it.
+            if(IsIconic(handle))ShowWindowAsync(handle,9);
+            if(GetForegroundWindow()!=handle)SetForegroundWindow(handle);
+        };
+        DragEventHandler over=delegate(object sender,DragEventArgs e){
+            e.Handled=true;e.Effects=DragDropEffects.None;
+            if(!tracking)try{
+                if(!e.Data.GetDataPresent(DataFormats.FileDrop))return;
+                tracking=true;
+                item.BorderBrush=UI.Accent;
+                if(item is Button)item.BorderThickness=new Thickness(1);
+                if(owners.TryGetValue(handle,out expected))dwell.Start();
+                target=ResolvePin(handle);
+                if(target!=null && (e.AllowedEffects&DragDropEffects.Copy)!=0)
+                    canOpen=FileDrag.OpenWith(target,e.Data.GetData(DataFormats.FileDrop) as string[],false);
+            }catch(COMException){canOpen=false;}
+             catch(System.IO.IOException){canOpen=false;}
+             catch(ArgumentException){canOpen=false;}
+            if(canOpen)e.Effects=e.AllowedEffects&DragDropEffects.Copy;
+        };
+        item.DragEnter+=over;item.DragOver+=over;
+        item.DragLeave+=delegate{reset();};
+        item.Unloaded+=delegate{reset();};
+        item.Drop+=delegate(object sender,DragEventArgs e){
+            e.Handled=true;e.Effects=DragDropEffects.None;
+            var app=target;
+            bool open=canOpen&&(e.AllowedEffects&DragDropEffects.Copy)!=0;
+            reset();
+            if(!open)return;
+            try{
+                if(FileDrag.OpenWith(app,e.Data.GetData(DataFormats.FileDrop) as string[],true))
+                    e.Effects=DragDropEffects.Copy;
+            }catch(Exception error){App.Report(error.Message);}
+        };
+    }
     internal TaskMenu BackgroundMenu(){
         var menu=new TaskMenu();
         menu.Add("Gerenciador de Tarefas","\uE9D9",delegate{Process.Start("taskmgr.exe");});
@@ -298,6 +352,7 @@ namespace Winjoshzeld {
                 try{icon=closed?idle[h].Image():WindowIcon(h);}catch{}
                 FrameworkElement view=icon==null?(FrameworkElement)UI.Glyph("\uE737",20):new Image{Source=icon,Height=24,Width=24};
                 item=Item(view,title,delegate{ActivateItem(h);},42,true);
+                BindFileTarget(item,h);
                 item.MouseRightButtonUp+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
                     e.Handled=true;ShowMenu(AppMenu(h),(Button)sender,closed?IntPtr.Zero:h);
                 };
@@ -426,6 +481,7 @@ namespace Winjoshzeld {
             var list=UI.Menu();list.PlacementTarget=overflow;list.Placement=System.Windows.Controls.Primitives.PlacementMode.Top;
             foreach(var kv in extra){
                 var h=kv.Key;var item=new MenuItem{Header=kv.Value};
+                BindFileTarget(item,h);
                 item.Click+=delegate{ActivateItem(h);};
                 item.PreviewMouseRightButtonUp+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
                     e.Handled=true;list.IsOpen=false;

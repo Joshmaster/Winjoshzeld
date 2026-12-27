@@ -15,7 +15,7 @@ using Microsoft.Win32;
 [assembly:AssemblyTitle("Winjoshzeld")]
 [assembly:AssemblyProduct("Winjoshzeld")]
 [assembly:AssemblyCompany("Josh")]
-[assembly:AssemblyVersion("1.3.2.0")]
+[assembly:AssemblyVersion("1.3.3.0")]
 namespace Winjoshzeld {
  internal static class Prefs {
     public static readonly string Dir=Path.Combine(Machine.Local,"Winjoshzeld","App");

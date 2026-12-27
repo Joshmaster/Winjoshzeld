@@ -443,10 +443,10 @@ namespace Winjoshzeld
             var glow=UI.Accent.Clone(); glow.Opacity=.22;
             selection.Setters.Add(new Setter(BackgroundProperty,glow)); style.Triggers.Add(selection);
             list.ItemContainerStyle=style;
-            list.PreviewMouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
-                var rowItem=ItemsControl.ContainerFromElement(list,e.OriginalSource as DependencyObject) as ListBoxItem;
-                if(rowItem!=null)UI.Press(rowItem);
-            };
+            list.PreviewMouseLeftButtonDown+=BeginFileGesture;
+            list.PreviewMouseMove+=DragFiles;
+            list.PreviewMouseLeftButtonUp+=EndFileGesture;
+            list.LostMouseCapture+=delegate { if(!list.IsMouseCaptureWithin)pressedEntry=null; };
             list.SelectionChanged+=delegate { UpdatePreview(); };
             list.MouseDoubleClick+=delegate(object sender,MouseButtonEventArgs e) {
                 if(e.ChangedButton==MouseButton.Left && ItemsControl.ContainerFromElement(list,e.OriginalSource as DependencyObject) is ListBoxItem) { e.Handled=true; OpenSelected(); }
@@ -464,6 +464,58 @@ namespace Winjoshzeld
                 ShowNativeMenu(Menu(),anchor??list,e);
             };
             return list;
+        }
+        Entry pressedEntry;
+        Point pressPoint;
+        bool deferSelection,changedWhileBusy;
+        void BeginFileGesture(object sender,MouseButtonEventArgs e){
+            pressedEntry=null;
+            var row=ItemsControl.ContainerFromElement(list,e.OriginalSource as DependencyObject) as ListBoxItem;
+            if(row==null||loading||busy)return;
+            UI.Press(row);
+            if(e.ClickCount!=1||current==null)return;
+            pressPoint=e.GetPosition(list);
+            pressedEntry=row.Content as Entry;
+            // A plain click should collapse a group only after we know it wasn't a drag.
+            deferSelection=row.IsSelected && list.SelectedItems.Count>1 && Keyboard.Modifiers==ModifierKeys.None;
+            if(deferSelection){
+                list.Focus();
+                if(list.CaptureMouse())e.Handled=true;
+                else deferSelection=false;
+            }
+        }
+        void EndFileGesture(object sender,MouseButtonEventArgs e){
+            var entry=pressedEntry;
+            pressedEntry=null;
+            if(entry==null||!deferSelection)return;
+            list.ReleaseMouseCapture();
+            if(list.Items.Contains(entry)){list.UnselectAll();list.SelectedItem=entry;}
+            e.Handled=true;
+        }
+        void DragFiles(object sender,MouseEventArgs e){
+            if(pressedEntry==null)return;
+            if(e.LeftButton!=MouseButtonState.Pressed||loading||busy||current==null){
+                pressedEntry=null;
+                if(deferSelection)list.ReleaseMouseCapture();
+                return;
+            }
+            var delta=e.GetPosition(list)-pressPoint;
+            if(Math.Abs(delta.X)<SystemParameters.MinimumHorizontalDragDistance &&
+               Math.Abs(delta.Y)<SystemParameters.MinimumVerticalDragDistance)return;
+            var entry=pressedEntry;
+            pressedEntry=null;
+            e.Handled=true;
+            if(list.IsMouseCaptureWithin)Mouse.Capture(null);
+            if(!list.SelectedItems.Contains(entry))return;
+            var paths=Selected();
+            busy=true;changedWhileBusy=false;
+            try{
+                FileDrag.Start(this,paths);
+            }catch(Exception error){App.Report(error.Message);}
+            finally{
+                busy=false;
+                if(!closed&&!loading&&changedWhileBusy)Reload();
+            }
         }
         void UpdatePreview()
         {
@@ -586,7 +638,8 @@ namespace Winjoshzeld
         void Changed(object sender,FileSystemEventArgs args)
         {
             Dispatcher.BeginInvoke(new Action(delegate {
-                if(sender!=watcher || loading || busy || closed) return;
+                if(sender!=watcher || loading || closed) return;
+                if(busy){changedWhileBusy=true;return;}
                 refresh.Stop(); refresh.Start();
             }));
         }
