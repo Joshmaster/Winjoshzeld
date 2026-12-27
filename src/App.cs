@@ -15,7 +15,7 @@ using Microsoft.Win32;
 [assembly:AssemblyTitle("Winjoshzeld")]
 [assembly:AssemblyProduct("Winjoshzeld")]
 [assembly:AssemblyCompany("Josh")]
-[assembly:AssemblyVersion("1.3.6.4")]
+[assembly:AssemblyVersion("1.3.6.5")]
 namespace Winjoshzeld {
  internal static class Prefs {
     public static readonly string Dir=Environment.GetCommandLineArgs().Skip(1).FirstOrDefault()=="--test"&&!String.Equals(Assembly.GetExecutingAssembly().Location,Machine.Target,StringComparison.OrdinalIgnoreCase)

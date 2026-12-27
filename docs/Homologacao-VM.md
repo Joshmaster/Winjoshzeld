@@ -1,4 +1,4 @@
-# Winjoshzeld 1.3.6.4 · Teste de instalação limpa
+# Winjoshzeld 1.3.6.5 · Teste de instalação limpa
 
 **Windows 11 x64 · Conta padrão · Zonai e Sheikah**
 
@@ -21,9 +21,9 @@ O objetivo é descobrir o que acontece no primeiro uso sem configurações de um
 
 **Arquivo** `Winjoshzeld-Setup.exe`
 
-**SHA-256** `9B92192C2496D5D17B34C72C1EC5B21E456F76A67006419F2B8AC1DA4536E9C8`
+**SHA-256** `572F3EAD3CCE773673E1EDFA18E817BD4D7D01ED28D8B9E45B50093CA736EB2F`
 
-**SHA-256 do portátil** `A52702BCEE32636C09501A0F788535A5E0A3A386A0C30C47EF4A96BCA19C0FD6`
+**SHA-256 do portátil** `F59B63E0BF7B587B9E5EEE8015C6DDBBF34E7FF37C6FC5CCADA597613AA228C1`
 
 ```powershell
 Get-FileHash -LiteralPath .\Winjoshzeld-Setup.exe -Algorithm SHA256
@@ -45,7 +45,7 @@ O segundo comando informa a pasta de teste. Guarde o JSON inicial. Para repetir 
 
 | ID | Ação | Resultado esperado | Resultado |
 | --- | --- | --- | --- |
-| I01 | Abrir o instalador sem outro processo do app | Janela híbrida, versão 1.3.6.4 x64 e sem pedido de administrador | |
+| I01 | Abrir o instalador sem outro processo do app | Janela híbrida, versão 1.3.6.5 x64 e sem pedido de administrador | |
 | I02 | Selecionar um tema, avançar e cancelar | Nenhuma associação, atalho ou aplicativo instalado | |
 | I03 | Reabrir. Escolher Zonai e desligar visual do Windows, pastas e inicialização | Resumo reflete as escolhas. O aceite não vem marcado. Confiança no certificado permanece desmarcada | |
 | I04 | Instalar e abrir | Sem dependências externas. Barra temática funcional. Atalho no Iniciar e entrada em Aplicativos instalados | |
@@ -79,6 +79,8 @@ Repita a tabela em **cada tema**. Use apenas a pasta gerada por Amostras. Volte 
 | F16 | Usar Delete em uma cópia descartável e restaurar da Lixeira | Só a cópia selecionada é afetada. Para Shift + Delete, confira a confirmação e cancele | | |
 | F17 | Testar Este Computador, unidades e Propriedades | Unidades da própria VM. Propriedades abre informações do sistema | | |
 | F18 | Copiar, mover e excluir uma pasta descartável com milhares de itens enquanto navega, filtra e move a janela do Winjoshzeld | A operação continua no Windows e a interface permanece responsiva. Botões conflitantes ficam desativados até terminar; não há tela branca, perda de seleção indevida ou fechamento | | |
+| F19 | Selecionar arquivo, pasta e múltiplos itens e usar Compactar em ZIP; repetir em RAR se o WinRAR estiver instalado | ZIP preserva nomes, subpastas e arquivos vazios sem congelar a janela. RAR só aparece com `Rar.exe` disponível e gera arquivo íntegro | | |
+| F20 | Usar Abrir local do arquivo em um arquivo normal e em um atalho `.lnk` | A pasta correta abre na mesma janela, o destino real fica selecionado e filtros que o esconderiam são limpos | | |
 
 O filtro implementa o conjunto acima de consultas. A busca recursiva não entra em junções e sinaliza resultados parciais em locais inacessíveis ou ao atingir o limite de 50 mil itens. O agrupamento de linhas e o ajuste manual de larguras não fazem parte desta versão.
 
@@ -131,8 +133,8 @@ O aviso do SmartScreen é um resultado do teste. Se não houver uma opção norm
 1. Criar snapshot limpo e executar `Teste-VM-Winjoshzeld.ps1 -Etapa Antes`.
 2. Executar `Teste-VM-Winjoshzeld.ps1 -Etapa Amostras` e guardar o caminho retornado.
 3. Fazer I01–I07, primeiro com Zonai e depois restaurando o snapshot para Sheikah quando indicado.
-4. Fazer F01–F18, B01–B09 e registrar CPU, memória, travamentos e flashes.
-5. Baixar o código do branch `preview/1.3.6.4` e executar a auditoria automatizada da seção 7.
+4. Fazer F01–F20, B01–B09 e registrar CPU, memória, travamentos e flashes.
+5. Baixar o código do branch `preview/1.3.6.5` e executar a auditoria automatizada da seção 7.
 6. Fazer R01–R06, incluindo interrupção por nome, reinício real da VM e desinstalação.
 7. Executar as coletas `Instalado`, `Atualizado` e `Removido` nos momentos indicados.
 8. Copiar os resultados para fora da VM e só então restaurar o snapshot.
@@ -143,7 +145,7 @@ O agente não pode declarar aprovação se alguma etapa estiver sem resultado. U
 
 Baixe e extraia o código do branch abaixo em uma pasta da VM. Não é necessário instalar Git:
 
-`https://github.com/Joshmaster/Winjoshzeld/archive/refs/heads/preview/1.3.6.4.zip`
+`https://github.com/Joshmaster/Winjoshzeld/archive/refs/heads/preview/1.3.6.5.zip`
 
 Abra o Windows PowerShell x64 na raiz extraída. Substitua `C:\Kit` pela pasta que contém este roteiro e o instalador.
 
@@ -165,7 +167,7 @@ try {
 }
 
 $setup = Join-Path $kit 'Winjoshzeld-Setup.exe'
-$hash = '9B92192C2496D5D17B34C72C1EC5B21E456F76A67006419F2B8AC1DA4536E9C8'
+$hash = '572F3EAD3CCE773673E1EDFA18E817BD4D7D01ED28D8B9E45B50093CA736EB2F'
 .\qa\FirstRow.ps1 -Exe $setup -ExpectedHash $hash *>&1 |
     Tee-Object (Join-Path $results '05-f5-primeira-linha.log')
 
@@ -195,12 +197,12 @@ try {
 Também existe `Executar-Testes-VM.ps1` ao lado deste roteiro. Ele executa a mesma sequência automatizada, interrompe na primeira falha e cria `Resumo.json`. Os ensaios manuais de instalação real, reinício, SmartScreen, integração com o shell e desinstalação continuam obrigatórios.
 
 ```powershell
-.\Executar-Testes-VM.ps1 -CodigoFonte 'C:\Teste\Winjoshzeld-preview-1.3.6.4'
+.\Executar-Testes-VM.ps1 -CodigoFonte 'C:\Teste\Winjoshzeld-preview-1.3.6.5'
 ```
 
 ### Cobertura esperada da suíte principal
 
-`qa\Run.ps1` deve terminar com `failures=0`. A quantidade de verificações é registrada no relatório e varia de forma controlada conforme os recursos reais da máquina: monitores disponíveis, unidades enumeradas e verbos nativos expostos pelo Windows. Em uma máquina com dois monitores, a referência desta versão é `checks=654 failures=0`; uma VM de monitor único executa menos verificações dependentes do ambiente, sem que isso seja uma falha. Sheikah e Zonai devem executar a mesma quantidade de verificações na mesma máquina.
+`qa\Run.ps1` deve terminar com `failures=0`. A quantidade de verificações é registrada no relatório e varia de forma controlada conforme os recursos reais da máquina: monitores disponíveis, unidades enumeradas e verbos nativos expostos pelo Windows. Em uma máquina com dois monitores, a referência desta versão é `checks=660 failures=0`; uma VM de monitor único executa menos verificações dependentes do ambiente, sem que isso seja uma falha. Sheikah e Zonai devem executar a mesma quantidade de verificações na mesma máquina.
 
 | Grupo | Por tema | O que precisa passar |
 | --- | ---: | --- |
@@ -210,7 +212,7 @@ Também existe `Executar-Testes-VM.ps1` ao lado deste roteiro. Ele executa a mes
 | Painel | 33 | Limites 30/60/75, animação ligada/desligada, brilho do clique, troca de tema, última opção acessível e persistência de todas as chaves de barra, shell e arquivos |
 | Iniciar | 22–24 | Enquadramento, categorias, busca, limpeza, fixar/desafixar, abrir aplicativo, energia com confirmação, configurações e Arquivos; ações dependentes do ambiente são registradas quando disponíveis |
 | Controles rápidos | 16 | Calendário, rede, tela, Bluetooth, saída, volume, mudo, sincronização externa e fechamento |
-| Arquivos | 60–63 | Comandos, ocultos, endereço, painel, cabeçalhos, criar, renomear, copiar, recortar, colar, operação assíncrona sem bloquear a interface, excluir, propriedades, histórico, mesma janela, janela explícita, reutilização externa, unidades disponíveis, locais e proteção de visualizações virtuais |
+| Arquivos | 63–66 | Comandos, ocultos, endereço, painel, cabeçalhos, criar, renomear, copiar, recortar, colar, ZIP assíncrono, abrir o destino real de atalhos, excluir, propriedades, histórico, mesma janela, janela explícita, reutilização externa, unidades disponíveis, locais e proteção de visualizações virtuais |
 | Exclusão | 7 | Delete, Shift+Delete, confirmação, Lixeira, atalhos inválidos, nenhuma seleção e proteção durante edição/filtro |
 | Atualização | 22 | Watcher, F5, foco, seleção, rolagem, arquivo novo fora de Ctrl+A, filtros preservados, Ctrl+F, Ctrl+L, navegação concorrente, Ctrl+H e janela mínima |
 | Área de trabalho | 11–13 | Enquadramento, Exibir, Classificar, Atualizar, próxima imagem quando disponível, Novo, Configurações, Personalizar, Terminal e menu clássico quando exposto pelo Windows |

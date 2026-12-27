@@ -6,8 +6,8 @@ param(
 )
 
 $ErrorActionPreference='Stop'
-$expected='9B92192C2496D5D17B34C72C1EC5B21E456F76A67006419F2B8AC1DA4536E9C8'
-$expectedPortable='A52702BCEE32636C09501A0F788535A5E0A3A386A0C30C47EF4A96BCA19C0FD6'
+$expected='572F3EAD3CCE773673E1EDFA18E817BD4D7D01ED28D8B9E45B50093CA736EB2F'
+$expectedPortable='F59B63E0BF7B587B9E5EEE8015C6DDBBF34E7FF37C6FC5CCADA597613AA228C1'
 $source=(Resolve-Path -LiteralPath $CodigoFonte).Path
 $setup=(Resolve-Path -LiteralPath $Instalador).Path
 $portable=(Resolve-Path -LiteralPath $Portatil).Path
@@ -74,7 +74,7 @@ try{
     Remove-Item Env:\WJ_MOUSE -ErrorAction SilentlyContinue
     Set-Location -LiteralPath $old
     $summary=[ordered]@{
-        schema='winjoshzeld-vm-agent-v1';data=(Get-Date -Format o);versao='1.3.6.4'
+        schema='winjoshzeld-vm-agent-v1';data=(Get-Date -Format o);versao='1.3.6.5'
         instalador=$setup;sha256=$expected;codigo=$source
         resultado=$(if($failed){'FAIL'}else{'OK'});erro=$failed;etapas=$steps
         observacao='A instalação real, reinício, integração e desinstalação devem ser preenchidos no roteiro.'

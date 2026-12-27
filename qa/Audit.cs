@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -48,6 +49,7 @@ internal static partial class Audit {
  }
  static int deleteFlags;
  static ManualResetEventSlim transferGate;
+ public static ManualResetEventSlim ZipGate=new ManualResetEventSlim(true);
  public static int Transfer(uint action,string[] paths,string target,ushort flags){
     var gate=transferGate;
     if(gate!=null&&!gate.Wait(2500))throw new TimeoutException("operação não liberada");
@@ -348,6 +350,22 @@ internal static partial class Audit {
     Check(Field<bool>(w,"busy")&&responsive&&!File.Exists(Path.Combine(dst,"a.txt")),"copiar não bloqueia a interface");
     transferGate.Set();Ready(w);transferGate.Dispose();transferGate=null;
     Check(File.Exists(Path.Combine(dst,"a.txt"))&&File.Exists(src),"copiar colar");
+    Select(list,"a.txt");ZipGate.Reset();
+    var zip=w.Menu().Actions.Single(x=>x!=null&&x.Name.Split('\t')[0]=="Compactar em ZIP");zip.Run();
+    responsive=false;w.Dispatcher.BeginInvoke(new Action(delegate{responsive=true;}));Wait(80);
+    Check(Field<bool>(w,"busy")&&responsive,"compactar não bloqueia a interface");
+    ZipGate.Set();Ready(w);
+    string zipped=Path.Combine(dst,"a.zip");
+    using(var archive=ZipFile.OpenRead(zipped))Check(archive.Entries.Any(x=>x.FullName=="a.txt"),"compactar ZIP");
+    File.Delete(zipped);Click(w,"↻");Ready(w);
+    string shortcut=Path.Combine(dst,"origem.lnk");
+    dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+    dynamic link=shell.CreateShortcut(shortcut);link.TargetPath=src;link.Save();
+    Marshal.FinalReleaseComObject(link);Marshal.FinalReleaseComObject(shell);Click(w,"↻");Ready(w);
+    Select(list,"origem.lnk");context("Abrir local do arquivo");
+    string selectedPath=(string)list.SelectedItem.GetType().GetProperty("Path").GetValue(list.SelectedItem,null);
+    Check(Field<string>(w,"current")==dir&&selectedPath==src,"abrir local do atalho e selecionar destino");
+    w.OpenHere(dst);Ready(w);File.Delete(shortcut);Click(w,"↻");Ready(w);
     Select(list,"a.txt");context("Propriedades");Check(last=="properties:"+Path.Combine(dst,"a.txt"),"propriedades de arquivo");
     Click(w,"Excluir");Ready(w);Check(list.Items.Count==0,"excluir simulado");
     context("Propriedades");Check(last=="properties:"+dst,"propriedades da pasta atual");

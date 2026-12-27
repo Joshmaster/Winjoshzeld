@@ -8,7 +8,7 @@ foreach($name in 'PresentationCore','PresentationFramework','WindowsBase','UIAut
 $stage=Join-Path $PSScriptRoot 'Assets'
 $bin=Join-Path $PSScriptRoot 'bin'
 New-Item -ItemType Directory -Path $bin,$stage -Force | Out-Null
-$refs=@('/r:System.Xaml.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:Microsoft.CSharp.dll','/r:System.Xml.Linq.dll','/r:System.IO.Compression.dll','/r:Accessibility.dll')
+$refs=@('/r:System.Xaml.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:Microsoft.CSharp.dll','/r:System.Xml.Linq.dll','/r:System.IO.Compression.dll','/r:System.IO.Compression.FileSystem.dll','/r:Accessibility.dll')
 foreach ($r in 'PresentationCore','PresentationFramework','WindowsBase','UIAutomationClient','UIAutomationTypes') { $refs+="/r:$fx\WPF\$r.dll" }
 foreach ($theme in 'Zonai','Sheikah'){
   foreach($name in 'aurora','ocaso','pulso','vigilia','aura','selo','busca','filete'){

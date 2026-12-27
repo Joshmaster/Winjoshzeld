@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -15,6 +16,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Microsoft.Win32;
 
 namespace Winjoshzeld
 {
@@ -74,7 +76,7 @@ namespace Winjoshzeld
         readonly string[] labels = {"Nome","Modificado em","Tipo","Tamanho"};
         readonly double[] widths = {0,146,110,94};
         List<Entry> rows = new List<Entry>();
-        string current;
+        string current,pendingSelection;
         bool descending, hidden=true, showPane=true, busy, loading, closed;
         int sort, request, queuedRefresh;
         enum ReadSource { Navigation, Watcher, Manual, Operation }
@@ -742,6 +744,10 @@ namespace Winjoshzeld
                     UpdatePath();
                 }
                 if(changing)Filter();else RefreshView();
+                if(!String.IsNullOrEmpty(pendingSelection)){
+                    var reveal=list.Items.Cast<Entry>().FirstOrDefault(x=>String.Equals(x.Path,pendingSelection,StringComparison.OrdinalIgnoreCase));
+                    if(reveal!=null){list.SelectedItem=reveal;list.ScrollIntoView(reveal);list.Focus();pendingSelection=null;}
+                }
                 if(changing||watcher==null||watcher.IncludeSubdirectories!=recursive)Watch();
                 if(animate)UI.Enter(list,7,145,1,.62);
                 if(changing && list.Items.Count>0) list.ScrollIntoView(list.Items[0]);
@@ -812,7 +818,7 @@ namespace Winjoshzeld
             var entry=list.SelectedItem as Entry;
             if(entry!=null) {
                 Command("Abrir","Enter",OpenSelected,true);
-                if(entry.ParentLabel!=null)Command("Abrir local do item","",delegate{OpenHere(System.IO.Path.GetDirectoryName(entry.Path));},true);
+                Command(entry.Folder?"Abrir local da pasta":"Abrir local do arquivo","",delegate{OpenLocation(entry);},true);
                 if(entry.Folder) Command(Prefs.NewWindow?"Abrir aqui":"Abrir em nova janela","",delegate {
                     if(Prefs.NewWindow) OpenHere(entry.Path); else App.NewFolderWindow(entry.Path);
                 },true);
@@ -821,6 +827,8 @@ namespace Winjoshzeld
                     context.Separator();
                     Command("Copiar","Ctrl+C",delegate { Copy(false); },true);
                     Command("Recortar","Ctrl+X",delegate { Copy(true); },true);
+                    Command("Compactar em ZIP","",delegate{CompressSelection("zip");},true);
+                    Command("Compactar em RAR","",delegate{CompressSelection("rar");},FindRar()!=null);
                     Command("Renomear","F2",Rename,list.SelectedItems.Count==1);
                     Command("Excluir","Del",Recycle,true);
                 }
@@ -843,8 +851,10 @@ namespace Winjoshzeld
                 case "Abrir": return "\uE8E5";
                 case "Abrir aqui": case "Abrir em nova janela": return "\uE8B7";
                 case "Copiar caminho": return "\uE8C8";
+                case "Abrir local do arquivo": case "Abrir local da pasta": return "\uE838";
                 case "Copiar": return "\uE8C8";
                 case "Recortar": return "\uE8C6";
+                case "Compactar em ZIP": case "Compactar em RAR": return "\uF012";
                 case "Renomear": return "\uE8AC";
                 case "Excluir": return "\uE74D";
                 case "Nova pasta": return "\uE8B7";
@@ -968,6 +978,120 @@ namespace Winjoshzeld
                 Clipboard.SetDataObject(data,true);
                 status.Text=files.Count+" itens na área de transferência";
             } catch(Exception err) { App.Report(err.Message); }
+        }
+
+        static string ShortcutTarget(string path)
+        {
+            if(!String.Equals(Path.GetExtension(path),".lnk",StringComparison.OrdinalIgnoreCase))return path;
+            dynamic shell=null,shortcut=null;
+            try{
+                shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                shortcut=shell.CreateShortcut(path);
+                string target=shortcut.TargetPath;
+                return String.IsNullOrWhiteSpace(target)?path:Environment.ExpandEnvironmentVariables(target);
+            }finally{
+                if(shortcut!=null)Marshal.FinalReleaseComObject(shortcut);
+                if(shell!=null)Marshal.FinalReleaseComObject(shell);
+            }
+        }
+        void OpenLocation(Entry entry)
+        {
+            try{
+                string target=ShortcutTarget(entry.Path);
+                if(!File.Exists(target)&&!Directory.Exists(target))throw new IOException("O destino do item não está disponível.");
+                string folder=Directory.Exists(target)?(Directory.GetParent(target)==null?target:Directory.GetParent(target).FullName):Path.GetDirectoryName(target);
+                if(String.IsNullOrEmpty(folder))throw new IOException("O item não possui uma pasta local.");
+                foreach(var group in criteria)group.Clear();
+                filter.Clear();recursive=false;pendingSelection=target;
+                Navigate(folder,0);
+            }catch(Exception error){App.Report(error.Message);}
+        }
+
+        static string ArchiveTarget(string folder,string[] files,string extension)
+        {
+            string stem="Compactado";
+            if(files.Length==1){
+                string path=files[0].TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar);
+                stem=Directory.Exists(path)?Path.GetFileName(path):Path.GetFileNameWithoutExtension(path);
+                if(String.IsNullOrWhiteSpace(stem))stem=Path.GetFileName(path);
+            }
+            string target=Path.Combine(folder,stem+"."+extension);
+            for(int i=2;File.Exists(target)||Directory.Exists(target);i++)target=Path.Combine(folder,stem+" ("+i+")."+extension);
+            return target;
+        }
+        static void AddZipEntry(ZipArchive archive,string path,string name)
+        {
+            var attributes=File.GetAttributes(path);
+            name=name.Replace('\\','/');
+            if((attributes&FileAttributes.Directory)!=0){
+                string prefix=name.TrimEnd('/')+"/";
+                archive.CreateEntry(prefix);
+                if((attributes&FileAttributes.ReparsePoint)!=0)return;
+                foreach(var child in new DirectoryInfo(path).EnumerateFileSystemInfos())
+                    AddZipEntry(archive,child.FullName,prefix+child.Name);
+                return;
+            }
+            var entry=archive.CreateEntry(name,CompressionLevel.Optimal);
+            DateTime modified=File.GetLastWriteTime(path);
+            if(modified.Year>=1980&&modified.Year<=2107)entry.LastWriteTime=modified;
+            using(var input=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,81920,FileOptions.SequentialScan))
+            using(var output=entry.Open())input.CopyTo(output,81920);
+        }
+        static void CreateZip(string[] files,string target)
+        {
+            string temp=target+"."+Process.GetCurrentProcess().Id+".tmp";
+            try{
+                using(var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))
+                using(var archive=new ZipArchive(stream,ZipArchiveMode.Create,false))
+                    foreach(string path in files){
+                        if(String.IsNullOrWhiteSpace(path)||(!File.Exists(path)&&!Directory.Exists(path)))
+                            throw new IOException("Um item selecionado não está mais disponível.");
+                        AddZipEntry(archive,path,Path.GetFileName(path.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)));
+                    }
+                File.Move(temp,target);
+            }finally{try{File.Delete(temp);}catch{}}
+        }
+        static string FindRar()
+        {
+            var paths=new List<string>();
+            foreach(string root in new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)})
+                if(!String.IsNullOrEmpty(root))paths.Add(Path.Combine(root,"WinRAR","Rar.exe"));
+            foreach(var hive in new[]{Registry.CurrentUser,Registry.LocalMachine})try{
+                using(var key=hive.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\WinRAR.exe")){
+                    string gui=key==null?null:key.GetValue("") as string;
+                    if(!String.IsNullOrEmpty(gui))paths.Add(Path.Combine(Path.GetDirectoryName(gui),"Rar.exe"));
+                }
+            }catch{}
+            return paths.FirstOrDefault(File.Exists);
+        }
+        static string Quote(string value){return "\""+value.Replace("\"","\"\"")+"\"";}
+        static void CreateRar(string[] files,string target)
+        {
+            string rar=FindRar();
+            if(rar==null)throw new IOException("Instale o WinRAR para criar arquivos RAR.");
+            string args="a -idq -ep1 -r "+Quote(target)+" "+String.Join(" ",files.Select(Quote));
+            try{
+                using(var process=Process.Start(new ProcessStartInfo(rar,args){UseShellExecute=false,CreateNoWindow=true})){
+                    if(process==null||!process.WaitForExit(24*60*60*1000)||process.ExitCode!=0)
+                        throw new IOException("O WinRAR não concluiu a compactação.");
+                }
+                if(!File.Exists(target))throw new IOException("O arquivo RAR não foi criado.");
+            }catch{try{File.Delete(target);}catch{}throw;}
+        }
+        async void CompressSelection(string format)
+        {
+            if(current==null||loading||busy||list.SelectedItems.Count==0)return;
+            string[] files=Selected();
+            string target=ArchiveTarget(current,files,format);
+            busy=true;changedWhileBusy=false;Commands();status.Text="Compactando "+files.Length+" itens em "+format.ToUpperInvariant()+"…";
+            try{
+                await Task.Run(()=>{if(format=="rar")CreateRar(files,target);else {CreateZip(files,target);}});
+                status.Text="Criado "+Path.GetFileName(target);
+            }catch(Exception error){App.Report("Não foi possível criar o ZIP. "+error.Message);}
+            finally{
+                busy=false;Commands();
+                if(!closed){if(loading)queuedRefresh++;else Reload();}
+            }
         }
 
         [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
