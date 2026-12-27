@@ -1,4 +1,4 @@
-param([string]$Bin=(Join-Path (Split-Path $PSScriptRoot -Parent) 'bin'),
+﻿param([string]$Bin=(Join-Path (Split-Path $PSScriptRoot -Parent) 'bin'),
       [string]$Output=(Join-Path $Bin 'trust.json'))
 $ErrorActionPreference='Stop'
 $tool=Get-Command signtool.exe -ErrorAction SilentlyContinue |Select-Object -First 1

@@ -1,4 +1,4 @@
-# Winjoshzeld 1.3.6.3 · Teste de instalação limpa
+# Winjoshzeld 1.3.6.4 · Teste de instalação limpa
 
 **Windows 11 x64 · Conta padrão · Zonai e Sheikah**
 
@@ -21,9 +21,9 @@ O objetivo é descobrir o que acontece no primeiro uso sem configurações de um
 
 **Arquivo** `Winjoshzeld-Setup.exe`
 
-**SHA-256** `64DF46265F022F84C90B3E0A619E97F66F0813EDB839D413EEBDCE34005E4785`
+**SHA-256** `9B92192C2496D5D17B34C72C1EC5B21E456F76A67006419F2B8AC1DA4536E9C8`
 
-**SHA-256 do portátil** `2AD2C18AF3B4F0867C85B9D23EB1157588F8207C747C979A9AC7036933F7CB04`
+**SHA-256 do portátil** `A52702BCEE32636C09501A0F788535A5E0A3A386A0C30C47EF4A96BCA19C0FD6`
 
 ```powershell
 Get-FileHash -LiteralPath .\Winjoshzeld-Setup.exe -Algorithm SHA256
@@ -45,7 +45,7 @@ O segundo comando informa a pasta de teste. Guarde o JSON inicial. Para repetir 
 
 | ID | Ação | Resultado esperado | Resultado |
 | --- | --- | --- | --- |
-| I01 | Abrir o instalador sem outro processo do app | Janela híbrida, versão 1.3.6.3 x64 e sem pedido de administrador | |
+| I01 | Abrir o instalador sem outro processo do app | Janela híbrida, versão 1.3.6.4 x64 e sem pedido de administrador | |
 | I02 | Selecionar um tema, avançar e cancelar | Nenhuma associação, atalho ou aplicativo instalado | |
 | I03 | Reabrir. Escolher Zonai e desligar visual do Windows, pastas e inicialização | Resumo reflete as escolhas. O aceite não vem marcado. Confiança no certificado permanece desmarcada | |
 | I04 | Instalar e abrir | Sem dependências externas. Barra temática funcional. Atalho no Iniciar e entrada em Aplicativos instalados | |
@@ -130,7 +130,7 @@ O aviso do SmartScreen é um resultado do teste. Se não houver uma opção norm
 2. Executar `Teste-VM-Winjoshzeld.ps1 -Etapa Amostras` e guardar o caminho retornado.
 3. Fazer I01–I07, primeiro com Zonai e depois restaurando o snapshot para Sheikah quando indicado.
 4. Fazer F01–F17, B01–B09 e registrar CPU, memória, travamentos e flashes.
-5. Baixar o código do branch `preview/1.3.6.3` e executar a auditoria automatizada da seção 7.
+5. Baixar o código do branch `preview/1.3.6.4` e executar a auditoria automatizada da seção 7.
 6. Fazer R01–R05, incluindo reinício real da VM e desinstalação.
 7. Executar as coletas `Instalado`, `Atualizado` e `Removido` nos momentos indicados.
 8. Copiar os resultados para fora da VM e só então restaurar o snapshot.
@@ -141,7 +141,7 @@ O agente não pode declarar aprovação se alguma etapa estiver sem resultado. U
 
 Baixe e extraia o código do branch abaixo em uma pasta da VM. Não é necessário instalar Git:
 
-`https://github.com/Joshmaster/Winjoshzeld/archive/refs/heads/preview/1.3.6.3.zip`
+`https://github.com/Joshmaster/Winjoshzeld/archive/refs/heads/preview/1.3.6.4.zip`
 
 Abra o Windows PowerShell x64 na raiz extraída. Substitua `C:\Kit` pela pasta que contém este roteiro e o instalador.
 
@@ -163,7 +163,7 @@ try {
 }
 
 $setup = Join-Path $kit 'Winjoshzeld-Setup.exe'
-$hash = '64DF46265F022F84C90B3E0A619E97F66F0813EDB839D413EEBDCE34005E4785'
+$hash = '9B92192C2496D5D17B34C72C1EC5B21E456F76A67006419F2B8AC1DA4536E9C8'
 .\qa\FirstRow.ps1 -Exe $setup -ExpectedHash $hash *>&1 |
     Tee-Object (Join-Path $results '05-f5-primeira-linha.log')
 
@@ -193,25 +193,25 @@ try {
 Também existe `Executar-Testes-VM.ps1` ao lado deste roteiro. Ele executa a mesma sequência automatizada, interrompe na primeira falha e cria `Resumo.json`. Os ensaios manuais de instalação real, reinício, SmartScreen, integração com o shell e desinstalação continuam obrigatórios.
 
 ```powershell
-.\Executar-Testes-VM.ps1 -CodigoFonte 'C:\Teste\Winjoshzeld-preview-1.3.6.3'
+.\Executar-Testes-VM.ps1 -CodigoFonte 'C:\Teste\Winjoshzeld-preview-1.3.6.4'
 ```
 
-### Cobertura exata esperada da suíte principal
+### Cobertura esperada da suíte principal
 
-`qa\Run.ps1` deve terminar com `checks=652 failures=0`. São 326 verificações em Sheikah e as mesmas 326 em Zonai:
+`qa\Run.ps1` deve terminar com `failures=0`. A quantidade de verificações é registrada no relatório e varia de forma controlada conforme os recursos reais da máquina: monitores disponíveis, unidades enumeradas e verbos nativos expostos pelo Windows. Em uma máquina com dois monitores, a referência desta versão é `checks=654 failures=0`; uma VM de monitor único executa menos verificações dependentes do ambiente, sem que isso seja uma falha. Sheikah e Zonai devem executar a mesma quantidade de verificações na mesma máquina.
 
 | Grupo | Por tema | O que precisa passar |
 | --- | ---: | --- |
 | Filtros | 53 | Ordem natural, acentos, curingas, frases, AND/OR/NOT, campos AQS, tamanho, data, menus das quatro colunas, interseção/união, F5, Esc, pesquisa recursiva, cancelamento, limite e seleção sem filhos duplicados |
-| Foco e leitura | 40 | Edição de endereço, watcher, troca de controle, cancelamento, F5 em filtro/lista/endereço, âncora visual, rolagem durante leitura, concorrência, descarte de pasta antiga e troca entre monitores |
+| Foco e leitura | 39–40 | Edição de endereço, watcher, troca de controle, cancelamento, F5 em filtro/lista/endereço, âncora visual, rolagem durante leitura, concorrência, descarte de pasta antiga e troca entre monitores quando disponível |
 | Foco do Iniciar | 22 | Identidade de foco, clique físico abre/fecha Iniciar, busca, rede/volume e calendário, Return, Espaço, Esc, atalho global e automação de acessibilidade |
 | Painel | 33 | Limites 30/60/75, animação ligada/desligada, brilho do clique, troca de tema, última opção acessível e persistência de todas as chaves de barra, shell e arquivos |
-| Iniciar | 24 | Enquadramento, categorias, busca, limpeza, fixar/desafixar, abrir aplicativo, energia com confirmação, configurações e Arquivos |
+| Iniciar | 22–24 | Enquadramento, categorias, busca, limpeza, fixar/desafixar, abrir aplicativo, energia com confirmação, configurações e Arquivos; ações dependentes do ambiente são registradas quando disponíveis |
 | Controles rápidos | 16 | Calendário, rede, tela, Bluetooth, saída, volume, mudo, sincronização externa e fechamento |
-| Arquivos | 62 | Comandos, ocultos, endereço, painel, cabeçalhos, criar, renomear, copiar, recortar, colar, excluir, propriedades, histórico, mesma janela, janela explícita, reutilização externa, unidades, locais e proteção de visualizações virtuais |
+| Arquivos | 60–63 | Comandos, ocultos, endereço, painel, cabeçalhos, criar, renomear, copiar, recortar, colar, operação assíncrona sem bloquear a interface, excluir, propriedades, histórico, mesma janela, janela explícita, reutilização externa, unidades disponíveis, locais e proteção de visualizações virtuais |
 | Exclusão | 7 | Delete, Shift+Delete, confirmação, Lixeira, atalhos inválidos, nenhuma seleção e proteção durante edição/filtro |
 | Atualização | 22 | Watcher, F5, foco, seleção, rolagem, arquivo novo fora de Ctrl+A, filtros preservados, Ctrl+F, Ctrl+L, navegação concorrente, Ctrl+H e janela mínima |
-| Área de trabalho | 13 | Enquadramento, Exibir, Classificar, Atualizar, próxima imagem, Novo, Configurações, Personalizar, Terminal e menu clássico |
+| Área de trabalho | 11–13 | Enquadramento, Exibir, Classificar, Atualizar, próxima imagem quando disponível, Novo, Configurações, Personalizar, Terminal e menu clássico quando exposto pelo Windows |
 | Barra | 34 | Runa somente em apps, olho preservado, enquadramento, excedentes, menus, fixar/desafixar, atalhos fechados, reabertura, múltiplas janelas e ausência de resíduos |
 
 As demais suítes devem apresentar:

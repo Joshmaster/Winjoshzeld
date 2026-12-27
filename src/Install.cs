@@ -156,7 +156,7 @@ namespace Winjoshzeld {
         Capture(undo,Cv+"Run","Winjoshzeld");
         foreach(var path in Integration.paths){Capture(undo,path,"");Capture(undo,path,"DelegateExecute");}
         foreach(var setting in settings)Capture(undo,setting.Path,setting.Name);
-        foreach(string file in new[]{Link,Target,History,History+".tmp",Path.Combine(Prefs.Dir,"pastas.xml"),
+        foreach(string file in new[]{Link,Target,BarRecovery.Helper,History,History+".tmp",Path.Combine(Prefs.Dir,"pastas.xml"),
                 Path.Combine(Prefs.Dir,"pastas.xml.tmp"),Path.Combine(Prefs.Dir,"perfil.ini"),
                 Path.Combine(Prefs.Dir,"perfil.ini.tmp"),Path.Combine(Prefs.Dir,"perfil.ini.bak")}){
             var data=File.Exists(file)?File.ReadAllBytes(file):null;
@@ -191,6 +191,7 @@ namespace Winjoshzeld {
                     if(key.ValueCount==0&&key.SubKeyCount==0)User.DeleteSubKey(Product,false);
                 }
                 File.Delete(Target);
+                File.Delete(BarRecovery.Helper);
             }
         }catch(Exception err){
             int failed=0;

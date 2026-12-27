@@ -1,4 +1,4 @@
-# Exercise real WPF buttons with a private registry subtree and temporary profile.
+﻿# Exercise real WPF buttons with a private registry subtree and temporary profile.
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $base=Split-Path $PSScriptRoot -Parent

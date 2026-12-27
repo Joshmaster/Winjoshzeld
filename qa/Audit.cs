@@ -47,7 +47,10 @@ internal static partial class Audit {
     public static object GetData(string s){return data.GetData(s);}
  }
  static int deleteFlags;
+ static ManualResetEventSlim transferGate;
  public static int Transfer(uint action,string[] paths,string target,ushort flags){
+    var gate=transferGate;
+    if(gate!=null&&!gate.Wait(2500))throw new TimeoutException("operação não liberada");
     foreach(var src in paths){
         foreach(var path in new[]{src,target})if(!Path.GetFullPath(path).StartsWith(Root+"\\",StringComparison.OrdinalIgnoreCase))throw new Exception("fora do teste");
         var dst=Path.Combine(target,Path.GetFileName(src));
@@ -188,8 +191,8 @@ internal static partial class Audit {
  }
 
  static void Ready(Files w){
-    for(int i=0;i<100&&Field<bool>(w,"loading");i++)Wait(25);
-    if(Field<bool>(w,"loading"))throw new Exception("tempo excedido");
+    for(int i=0;i<160&&(Field<bool>(w,"loading")||Field<bool>(w,"busy"));i++)Wait(25);
+    if(Field<bool>(w,"loading")||Field<bool>(w,"busy"))throw new Exception("tempo excedido");
     Wait();
  }
  static void Select(ListBox list,string name){
@@ -339,7 +342,12 @@ internal static partial class Audit {
     context("Copiar caminho");Check(last==dst,"copiar caminho");
     context("Propriedades");Check(last=="properties:"+dst,"propriedades do item");
     context("Abrir aqui");Check(Field<string>(w,"current")==dst,"abrir aqui");
-    Click(w,"Colar");Ready(w);Check(File.Exists(Path.Combine(dst,"a.txt"))&&File.Exists(src),"copiar colar");
+    transferGate=new ManualResetEventSlim(false);
+    Click(w,"Colar");bool responsive=false;
+    w.Dispatcher.BeginInvoke(new Action(delegate{responsive=true;}));Wait(80);
+    Check(Field<bool>(w,"busy")&&responsive&&!File.Exists(Path.Combine(dst,"a.txt")),"copiar não bloqueia a interface");
+    transferGate.Set();Ready(w);transferGate.Dispose();transferGate=null;
+    Check(File.Exists(Path.Combine(dst,"a.txt"))&&File.Exists(src),"copiar colar");
     Select(list,"a.txt");context("Propriedades");Check(last=="properties:"+Path.Combine(dst,"a.txt"),"propriedades de arquivo");
     Click(w,"Excluir");Ready(w);Check(list.Items.Count==0,"excluir simulado");
     context("Propriedades");Check(last=="properties:"+dst,"propriedades da pasta atual");

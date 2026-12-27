@@ -1,4 +1,4 @@
-param([string]$RunName='bench',[string[]]$Modes=@('Sheikah 75 6500','Zonai 75 6500'),[switch]$Measure)
+﻿param([string]$RunName='bench',[string[]]$Modes=@('Sheikah 75 6500','Zonai 75 6500'),[switch]$Measure)
 $ErrorActionPreference='Stop'
 $base=Split-Path $PSScriptRoot -Parent
 $work=Join-Path $env:TEMP ('wj-perf-'+[guid]::NewGuid().ToString('N'))
@@ -13,7 +13,8 @@ Copy-Item -LiteralPath "$PSScriptRoot\PerfAudit.cs" -Destination "$work\src"
 $exe="$work\bin\Winjoshzeld.exe"
 $index=0
 foreach($mode in $Modes){
- $prefix=Join-Path $pwd "$RunName-$index"
+ $name="$RunName-$index"
+ $prefix=if([IO.Path]::IsPathRooted($name)){[IO.Path]::GetFullPath($name)}else{Join-Path $pwd $name}
  $p=Start-Process -FilePath $exe -ArgumentList $mode -WindowStyle Hidden -PassThru -RedirectStandardOutput "$prefix.txt" -RedirectStandardError "$prefix.err"
  if($Measure){
     $seconds=[Math]::Floor([int]($mode.Split(' ')[2])/1000)-1

@@ -1,4 +1,4 @@
-# Interactive desktop test. Uses only temporary sample files and a local drop receiver.
+﻿# Interactive desktop test. Uses only temporary sample files and a local drop receiver.
 $ErrorActionPreference='Stop'
 $work=Join-Path $env:TEMP ('wj-drag-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null

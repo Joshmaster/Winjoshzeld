@@ -32,8 +32,9 @@ namespace Winjoshzeld {
             Machine.Change(false,true,true,true);
             Prefs.Read();
             Assert(Prefs.Theme=="Sheikah"&&Prefs.Fps==60&&Integration.Login&&Equals(Machine.Read(advanced,"Hidden"),2),"preserve settings on update");
+            File.WriteAllText(BarRecovery.Helper,"recovery helper test");
             Machine.Change(true,false,false,false);
-            Assert(!File.Exists(Machine.Target)&&!File.Exists(Machine.Link)&&!Integration.Login&&!Integration.Folders&&Machine.Read(Machine.Product,"DisplayName")==null,"uninstall");
+            Assert(!File.Exists(Machine.Target)&&!File.Exists(Machine.Link)&&!File.Exists(BarRecovery.Helper)&&!Integration.Login&&!Integration.Folders&&Machine.Read(Machine.Product,"DisplayName")==null,"uninstall and recovery helper");
             Assert(Equals(Machine.Read(theme,"AppsUseLightTheme"),1)&&Machine.Read(theme,"EnableTransparency")==null&&Equals(Machine.Read(advanced,"Hidden"),2),"restore and respect later changes");
             Assert(Equals(Machine.Read(Integration.paths[0],""),"%SystemRoot%\\explorer.exe"),"restore original verb");
             Machine.Change(false,false,false,false);

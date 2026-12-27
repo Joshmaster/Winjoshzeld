@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$CodigoFonte,
     [string]$Instalador=(Join-Path $PSScriptRoot 'Winjoshzeld-Setup.exe'),
@@ -6,8 +6,8 @@ param(
 )
 
 $ErrorActionPreference='Stop'
-$expected='64DF46265F022F84C90B3E0A619E97F66F0813EDB839D413EEBDCE34005E4785'
-$expectedPortable='2AD2C18AF3B4F0867C85B9D23EB1157588F8207C747C979A9AC7036933F7CB04'
+$expected='9B92192C2496D5D17B34C72C1EC5B21E456F76A67006419F2B8AC1DA4536E9C8'
+$expectedPortable='A52702BCEE32636C09501A0F788535A5E0A3A386A0C30C47EF4A96BCA19C0FD6'
 $source=(Resolve-Path -LiteralPath $CodigoFonte).Path
 $setup=(Resolve-Path -LiteralPath $Instalador).Path
 $portable=(Resolve-Path -LiteralPath $Portatil).Path
@@ -74,7 +74,7 @@ try{
     Remove-Item Env:\WJ_MOUSE -ErrorAction SilentlyContinue
     Set-Location -LiteralPath $old
     $summary=[ordered]@{
-        schema='winjoshzeld-vm-agent-v1';data=(Get-Date -Format o);versao='1.3.6.3'
+        schema='winjoshzeld-vm-agent-v1';data=(Get-Date -Format o);versao='1.3.6.4'
         instalador=$setup;sha256=$expected;codigo=$source
         resultado=$(if($failed){'FAIL'}else{'OK'});erro=$failed;etapas=$steps
         observacao='A instalação real, reinício, integração e desinstalação devem ser preenchidos no roteiro.'

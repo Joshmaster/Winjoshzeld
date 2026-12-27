@@ -2,7 +2,7 @@
 if((Get-FileHash -LiteralPath $Exe).Hash -ne $ExpectedHash){throw 'SHA-256'}
 $ErrorActionPreference='Stop'
 if((Get-AuthenticodeSignature $Exe).SignerCertificate.Thumbprint -ne '8FF7E287B3D50695BFD63DA7C6E45B175CE19E13'){throw 'editor'}
-if((Get-Item $Exe).VersionInfo.FileVersion -ne '1.3.6.3'){throw 'version'}
+if((Get-Item $Exe).VersionInfo.FileVersion -ne '1.3.6.4'){throw 'version'}
 (Get-FileHash $Exe).Hash
 Add-Type -AssemblyName PresentationCore,PresentationFramework,WindowsBase,System.Xaml,System.Windows.Forms,UIAutomationTypes,UIAutomationClient
 Add-Type -TypeDefinition @"

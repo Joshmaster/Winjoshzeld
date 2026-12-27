@@ -985,33 +985,52 @@ namespace Winjoshzeld
 
         // Delegate confirmation, collisions and recycle-bin fallback to the Windows shell.
         const ushort AllowUndo=0x40, WarnPermanent=0x4000;
-        bool Operate(uint action,string[] files,bool permanent=false)
+        sealed class ShellResult { public int Error,Aborted; }
+        static Task<ShellResult> ShellTransfer(uint action,string[] files,string destination,ushort flags,IntPtr owner)
         {
-            if(busy || loading || current==null || files.Length==0) return false;
-            busy=true;
-            var op=new ShellOperation { hwnd=new System.Windows.Interop.WindowInteropHelper(this).Handle, op=action, flags=AllowUndo };
+            var completion=new TaskCompletionSource<ShellResult>();
+            var worker=new Thread(new ThreadStart(delegate{
+                var op=new ShellOperation { hwnd=owner,op=action,flags=flags };
+                try{
+                    foreach(string path in files) {
+                        if(String.IsNullOrEmpty(path) || path.IndexOfAny(new[]{'*','?','\0'})>=0 || !System.IO.Path.IsPathRooted(path) ||
+                            (!File.Exists(path) && !Directory.Exists(path)) || Directory.GetParent(path)==null)
+                            throw new IOException("Caminho inválido para esta operação.");
+                    }
+                    // Same-directory copies should become siblings with a new name.
+                    if(action==2 && files.All(p=>String.Equals(Directory.GetParent(p).FullName,destination,StringComparison.OrdinalIgnoreCase)))
+                        op.flags|=8;
+                    op.from=Marshal.StringToHGlobalUni(String.Join("\0",files)+"\0");
+                    if(action!=3)op.to=Marshal.StringToHGlobalUni(destination+"\0");
+                    int error=SHFileOperation(ref op);
+                    completion.SetResult(new ShellResult{Error=error,Aborted=op.aborted});
+                }catch(Exception error){completion.SetException(error);}
+                finally{Marshal.FreeHGlobal(op.from);Marshal.FreeHGlobal(op.to);}
+            })){IsBackground=true,Name="Winjoshzeld • operação de arquivos"};
+            worker.SetApartmentState(ApartmentState.STA);
+            worker.Start();
+            return completion.Task;
+        }
+        async Task<bool> Operate(uint action,string[] files,bool permanent=false)
+        {
+            if(busy || loading || current==null || files.Length==0)return false;
+            string destination=current;
+            ushort flags=AllowUndo;
             // Ask the shell to warn before irreversible deletion, including on volumes without a bin.
-            if(action==3)op.flags=permanent?WarnPermanent:(ushort)(AllowUndo|WarnPermanent);
-            try {
-                foreach(string path in files) {
-                    if(String.IsNullOrEmpty(path) || path.IndexOfAny(new[]{'*','?','\0'})>=0 || !System.IO.Path.IsPathRooted(path) ||
-                        (!File.Exists(path) && !Directory.Exists(path)) || Directory.GetParent(path)==null)
-                        throw new IOException("Caminho inválido para esta operação.");
-                }
-                // Same-directory copies should become siblings with a new name.
-                if(action==2 && files.All(p=>String.Equals(Directory.GetParent(p).FullName,current,StringComparison.OrdinalIgnoreCase))) op.flags|=8;
-                op.from=Marshal.StringToHGlobalUni(String.Join("\0",files)+"\0");
-                if(action!=3) op.to=Marshal.StringToHGlobalUni(current+"\0");
-                int error=SHFileOperation(ref op);
-                if(error!=0 && op.aborted==0) App.Report("O Windows não concluiu a operação. Código "+error+".");
-                return error==0 && op.aborted==0;
-            } catch(Exception err) { App.Report(err.Message); return false; }
-            finally {
-                Marshal.FreeHGlobal(op.from); Marshal.FreeHGlobal(op.to); busy=false;
-                if(!closed) Reload();
+            if(action==3)flags=permanent?WarnPermanent:(ushort)(AllowUndo|WarnPermanent);
+            busy=true;changedWhileBusy=false;Commands();
+            status.Text=action==3?"Exclusão em andamento no Windows…":"Operação de arquivos em andamento no Windows…";
+            try{
+                var result=await ShellTransfer(action,files,destination,flags,new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                if(result.Error!=0 && result.Aborted==0)App.Report("O Windows não concluiu a operação. Código "+result.Error+".");
+                return result.Error==0 && result.Aborted==0;
+            }catch(Exception err){App.Report(err.Message);return false;}
+            finally{
+                busy=false;Commands();
+                if(!closed){if(loading)queuedRefresh++;else Reload();}
             }
         }
-        void Paste()
+        async void Paste()
         {
             if(current==null || busy || loading) return;
             try {
@@ -1020,14 +1039,14 @@ namespace Winjoshzeld
                 var files=Clipboard.GetFileDropList().Cast<string>().ToArray();
                 var effect=Clipboard.GetData("Preferred DropEffect") as MemoryStream;
                 bool move=effect!=null && effect.Length>=4 && BitConverter.ToInt32(effect.ToArray(),0)==2;
-                if(Operate(move?1u:2u,files) && move && seq==GetClipboardSequenceNumber()) Clipboard.Clear();
+                if(await Operate(move?1u:2u,files) && move && seq==GetClipboardSequenceNumber()) Clipboard.Clear();
             } catch(Exception err) { App.Report(err.Message); }
         }
         void Recycle(){DeleteSelection(false);}
-        void DeleteSelection(bool permanent)
+        async void DeleteSelection(bool permanent)
         {
             if(current==null||loading||busy||list.SelectedItems.Count==0)return;
-            Operate(3,Selected(),permanent);
+            await Operate(3,Selected(),permanent);
         }
         void Keys(object sender,KeyEventArgs e)
         {

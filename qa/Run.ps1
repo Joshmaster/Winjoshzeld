@@ -1,4 +1,4 @@
-$ErrorActionPreference='Stop'
+﻿$ErrorActionPreference='Stop'
 $base=Split-Path $PSScriptRoot -Parent
 $work=Join-Path $env:TEMP ('wj-qa-'+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work|Out-Null
@@ -33,7 +33,7 @@ Edit-Sandbox 'src\Quick.cs' 'Process.Start(url)' 'Audit.Cmd(url)'
 Edit-Sandbox 'src\Quick.cs' 'var volume=(Volume)obj;' 'var volume=new Audit.Audio();'
 Edit-Sandbox 'src\Files.cs' 'var result=new List<Entry>();' 'Audit.ReadGate.Wait(token);var result=new List<Entry>();'
 Edit-Sandbox 'src\Files.cs' 'Clipboard.' 'Audit.Clip.'
-Edit-Sandbox 'src\Files.cs' 'int error=SHFileOperation(ref op);' 'int error=Audit.Transfer(action,files,current,op.flags);'
+Edit-Sandbox 'src\Files.cs' 'int error=SHFileOperation(ref op);' 'int error=Audit.Transfer(action,files,destination,op.flags);'
 Edit-Sandbox 'src\Files.cs' 'SHObjectProperties(owner,2,path,null)' 'Audit.Cmd("properties:"+path)'
 Edit-Sandbox 'src\Files.cs' 'Process.Start(System.IO.Path.Combine(Environment.SystemDirectory,"SystemPropertiesAdvanced.exe"))' 'Audit.Cmd("advanced")'
 Edit-Sandbox 'src\Files.cs' 'try{Process.Start(new ProcessStartInfo("ms-settings:about"){UseShellExecute=true});}' 'try{Audit.Cmd("ms-settings:about");}'

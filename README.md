@@ -26,9 +26,9 @@ No **Zonai**, um olho verde pulsa entre círculos de runas douradas. No **Sheika
 ### Na área de trabalho
 
 - **Barra de tarefas** · Clique com o botão direito em um aplicativo e selecione **Fixar na barra de tarefas**. O atalho permanece na barra do Winjoshzeld mesmo depois de fechar a janela.
-- **Segundo plano** · Feche Arquivos e Configurações para manter apenas a barra ativa. Em **Barra e atalhos**, ative **Recuperar a barra se o processo for interrompido** para reabri-la automaticamente na sessão atual. Use **Encerrar o app** para sair.
+- **Segundo plano** · Feche Arquivos e Configurações para manter apenas a barra ativa. Em **Barra e atalhos**, ative **Recuperar a barra se o processo for interrompido** para reabri-la automaticamente na sessão atual. Um auxiliar independente e invisível cuida da retomada; use **Encerrar o app** para sair sem recuperação.
 - **Iniciar** · Encontre um aplicativo pela busca, navegue por categoria ou fixe seus favoritos.
-- **Arquivos** · Em **Este Computador**, acesse as unidades ou clique em **Propriedades do sistema** para consultar as especificações do PC. As setas dos cabeçalhos filtram nome, data, tipo e tamanho. A caixa aceita curingas e combinações como `*.txt OR *.pdf`, `tipo:png`, `tamanho:>1MB` e `data:hoje`. **Filtros → Incluir subpastas** faz uma pesquisa cancelável no conteúdo abaixo da pasta atual.
+- **Arquivos** · Em **Este Computador**, acesse as unidades ou clique em **Propriedades do sistema** para consultar as especificações do PC. As setas dos cabeçalhos filtram nome, data, tipo e tamanho. A caixa aceita curingas e combinações como `*.txt OR *.pdf`, `tipo:png`, `tamanho:>1MB` e `data:hoje`. **Filtros → Incluir subpastas** faz uma pesquisa cancelável no conteúdo abaixo da pasta atual. Cópias, movimentações e exclusões grandes são executadas pelo Windows sem congelar a janela.
 - **Arrastar e soltar** · O ícone e o nome acompanham o ponteiro. Ao arrastar vários itens, o número indica o total selecionado. Segure sobre o ícone da barra até a janela aparecer e solte os arquivos dentro dela. Para abrir em um app compatível com **Abrir com**, solte diretamente no ícone. Use **Esc** para cancelar.
 - **Controles rápidos** · Ajuste o volume e acesse as opções de rede direto da barra.
 

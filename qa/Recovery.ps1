@@ -1,4 +1,4 @@
-# Force-stop only the private test binary, with its own profile, mutex and pipe.
+﻿# Force-stop only the private test binary, with its own profile, mutex and pipe.
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 $work=Join-Path $env:TEMP ('wj-recovery-'+[guid]::NewGuid().ToString('N'))
@@ -18,9 +18,12 @@ foreach($edit in @(
 }
 [IO.File]::WriteAllText($file,$code,[Text.UTF8Encoding]::new($true))
 & "$work\Build.ps1" | Out-Null
-$exe=Join-Path $work 'bin\Winjoshzeld.exe'
+$compiled=Join-Path $work 'bin\Winjoshzeld.exe'
+$exe=Join-Path $work 'bin\Winjoshzeld-QA.exe'
+Move-Item -LiteralPath $compiled -Destination $exe
+$helper=Join-Path $work 'bin\Winjoshzeld-Recovery.exe'
 $signal=Join-Path $work 'bin\ready'
-function Get-TestProcesses {Get-Process -Name Winjoshzeld -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $exe}}
+function Get-TestProcesses {Get-Process -Name Winjoshzeld-QA,Winjoshzeld-Recovery -ErrorAction SilentlyContinue | Where-Object {$_.Path -in $exe,$helper}}
 function Wait-TestReady($theme,$attempt){
     for($i=0;$i -lt 70;$i++){
         Start-Sleep -Milliseconds 120
@@ -29,7 +32,7 @@ function Wait-TestReady($theme,$attempt){
         if($value -match "^(\d+) $theme $attempt$"){
             $ownerId=[int]$Matches[1]
             $processes=@(Get-TestProcesses)
-            if($processes.Count -eq 2 -and $ownerId -in $processes.Id){
+            if($processes.Count -eq 2 -and $ownerId -in $processes.Id -and $helper -in $processes.Path){
                 Start-Sleep -Milliseconds 500
                 if(@(Get-TestProcesses).Count -eq 2){return $ownerId}
             }
@@ -40,7 +43,10 @@ function Wait-TestReady($theme,$attempt){
 function Stop-TestOwner($ownerId){
     $owner=Get-Process -Id $ownerId
     if($owner.Path -ne $exe){throw 'Unexpected process'}
-    Stop-Process -InputObject $owner -Force
+    $recovery=Get-Process -Name Winjoshzeld-Recovery -ErrorAction Stop | Where-Object Path -eq $helper | Select-Object -First 1
+    if(!$recovery -or $recovery.ProcessName -eq $owner.ProcessName){throw 'Recovery helper does not have an independent process name'}
+    # Reproduce `Stop-Process -Name Winjoshzeld -Force` without touching a real app.
+    Get-Process -Name Winjoshzeld-QA -ErrorAction Stop | Where-Object Path -eq $exe | Stop-Process -Force
 }
 function Confirm-TestExit {
     Start-Sleep -Milliseconds 1400
