@@ -192,6 +192,10 @@ try {
 
 Também existe `Executar-Testes-VM.ps1` ao lado deste roteiro. Ele executa a mesma sequência automatizada, interrompe na primeira falha e cria `Resumo.json`. Os ensaios manuais de instalação real, reinício, SmartScreen, integração com o shell e desinstalação continuam obrigatórios.
 
+```powershell
+.\Executar-Testes-VM.ps1 -CodigoFonte 'C:\Teste\Winjoshzeld-preview-1.3.6.3'
+```
+
 ### Cobertura exata esperada da suíte principal
 
 `qa\Run.ps1` deve terminar com `checks=652 failures=0`. São 326 verificações em Sheikah e as mesmas 326 em Zonai:
