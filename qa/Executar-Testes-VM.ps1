@@ -8,12 +8,16 @@ param(
 
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
-$expected='C3C3DDF424911F48B54186028701211FDFADCBAF9FE4AD1117AA78BD10216547'
-$expectedPortable='C95F5EB2384ED8F88D6EF9024DFC343329B589F141DF43643D03ABA8D89CFCF3'
+$expected='AB15753A1EE2A3DEE337263DEFE86EF9EB6AEB136AE676CAB49E143F54B7CCD1'
+$expectedPortable='FCCCE728316A92F68E0719BBC200B23FA6754E18BD4E14B971266FB6E88B5C9D'
 $source=(Resolve-Path -LiteralPath $CodigoFonte).Path
 $setup=(Resolve-Path -LiteralPath $Instalador).Path
 $portable=(Resolve-Path -LiteralPath $Portatil).Path
 $cases=(Resolve-Path -LiteralPath $Casos).Path
+$foreign=@(Get-CimInstance Win32_Process -Filter "Name='Winjoshzeld.exe'" -ErrorAction SilentlyContinue|Where-Object {
+    $_.ExecutablePath -and !$_.ExecutablePath.StartsWith($env:TEMP,[StringComparison]::OrdinalIgnoreCase)
+})
+if($foreign.Count){throw 'Feche o Winjoshzeld instalado antes da auditoria automatizada. O executor não encerra nem testa por cima da sessão pessoal.'}
 if((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne $expected){throw 'SHA-256 do instalador divergente.'}
 if((Get-FileHash -LiteralPath $portable -Algorithm SHA256).Hash -ne $expectedPortable){throw 'SHA-256 do portátil divergente.'}
 foreach($file in 'Build.ps1','qa\Run.ps1','qa\DragDrop.ps1','qa\Recovery.ps1','qa\Installer.ps1','qa\FirstRow.ps1','qa\Perf.ps1','qa\VerifyPackage.ps1'){
@@ -57,6 +61,14 @@ function Invoke-AuditStep([string]$Id,[scriptblock]$Action){
         $_|Out-String|Add-Content -LiteralPath $log -Encoding UTF8
         $steps.Add([pscustomobject]@{id=$Id;resultado='FAIL';inicio=$started.ToString('o');duracaoMs=[int]((Get-Date)-$started).TotalMilliseconds;log=$log;erro=$_.Exception.Message})
         $failures.Add($Id+': '+$_.Exception.Message)
+    }finally{
+        # Uma suíte com falha não pode contaminar a próxima. Encerre somente
+        # binários Winjoshzeld criados dentro do Temp pelos próprios ensaios.
+        $tempRoot=[IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')+'\'
+        Get-CimInstance Win32_Process -ErrorAction SilentlyContinue|Where-Object {
+            $_.Name -like 'Winjoshzeld*' -and $_.ExecutablePath -and
+            [IO.Path]::GetFullPath($_.ExecutablePath).StartsWith($tempRoot,[StringComparison]::OrdinalIgnoreCase)
+        }|ForEach-Object {Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue}
     }
 }
 

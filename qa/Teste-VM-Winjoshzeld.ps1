@@ -6,7 +6,7 @@ param(
 )
 $ErrorActionPreference='Stop'
 $version='1.3.6.7'
-$expected='C3C3DDF424911F48B54186028701211FDFADCBAF9FE4AD1117AA78BD10216547'
+$expected='AB15753A1EE2A3DEE337263DEFE86EF9EB6AEB136AE676CAB49E143F54B7CCD1'
 $out=Join-Path $PSScriptRoot "resultados\VM-$version"
 if(!(Test-Path -LiteralPath $out)){New-Item -ItemType Directory -Path $out -Force | Out-Null}
 $stamp=Get-Date -Format 'yyyyMMdd-HHmmss-fff'

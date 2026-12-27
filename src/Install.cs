@@ -132,6 +132,15 @@ namespace Winjoshzeld {
         }finally{Marshal.FinalReleaseComObject(link);Marshal.FinalReleaseComObject(shell);}
     }
     internal static bool Visuals {get{return File.Exists(History);}}
+    static void CopyExecutable(){
+        // A just-finished validation process or an antivirus scanner can retain
+        // a short-lived handle. Retry sharing violations, but still report a
+        // genuinely running installation instead of replacing it unsafely.
+        for(int attempt=0;;attempt++){
+            try{File.Copy(Prefs.Exe,Target,true);return;}
+            catch(IOException){if(attempt>=20)throw;System.Threading.Thread.Sleep(150);}
+        }
+    }
     internal static void Change(bool remove,bool visuals,bool folders,bool startup,bool trust=false){
         Check();
         bool update=Installed;
@@ -165,7 +174,7 @@ namespace Winjoshzeld {
         bool notify=Visuals!=(!remove&&visuals);
         try{
             if(!remove){
-                File.Copy(Prefs.Exe,Target,true);
+                CopyExecutable();
                 Signature.Verify(Target);
             }
             Shortcut(remove);

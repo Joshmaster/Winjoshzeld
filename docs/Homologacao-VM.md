@@ -21,9 +21,9 @@ O objetivo é descobrir o que acontece no primeiro uso sem configurações de um
 
 **Arquivo** `Winjoshzeld-Setup.exe`
 
-**SHA-256** `C3C3DDF424911F48B54186028701211FDFADCBAF9FE4AD1117AA78BD10216547`
+**SHA-256** `AB15753A1EE2A3DEE337263DEFE86EF9EB6AEB136AE676CAB49E143F54B7CCD1`
 
-**SHA-256 do portátil** `C95F5EB2384ED8F88D6EF9024DFC343329B589F141DF43643D03ABA8D89CFCF3`
+**SHA-256 do portátil** `FCCCE728316A92F68E0719BBC200B23FA6754E18BD4E14B971266FB6E88B5C9D`
 
 ```powershell
 Get-FileHash -LiteralPath .\Winjoshzeld-Setup.exe -Algorithm SHA256
@@ -159,6 +159,8 @@ Baixe e extraia o código do branch abaixo em uma pasta da VM. Não é necessár
 
 Abra o Windows PowerShell x64 na raiz extraída. Substitua `C:\Kit` pela pasta que contém este roteiro e o instalador.
 
+Antes da auditoria automatizada, encerre voluntariamente qualquer Winjoshzeld instalado e confirme no Gerenciador de Tarefas que `Winjoshzeld.exe` e `Winjoshzeld-Recovery.exe` saíram. O executor recusa iniciar sobre uma sessão pessoal ativa. Ele só encerra automaticamente binários de ensaio cujo caminho esteja dentro do diretório temporário do Windows.
+
 ```powershell
 $ErrorActionPreference = 'Stop'
 $kit = 'C:\Kit'
@@ -177,7 +179,7 @@ try {
 }
 
 $setup = Join-Path $kit 'Winjoshzeld-Setup.exe'
-$hash = 'C3C3DDF424911F48B54186028701211FDFADCBAF9FE4AD1117AA78BD10216547'
+$hash = 'AB15753A1EE2A3DEE337263DEFE86EF9EB6AEB136AE676CAB49E143F54B7CCD1'
 .\qa\FirstRow.ps1 -Exe $setup -ExpectedHash $hash *>&1 |
     Tee-Object (Join-Path $results '05-f5-primeira-linha.log')
 
