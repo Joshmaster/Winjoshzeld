@@ -19,6 +19,7 @@ namespace Winjoshzeld {
     [DllImport("user32")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32")] static extern IntPtr GetWindow(IntPtr h,uint cmd);
     [DllImport("user32")] static extern int GetWindowLong(IntPtr h,int index);
+    [DllImport("user32",EntryPoint="SetWindowLongW")] static extern int SetWindowLong(IntPtr h,int index,int value);
     [DllImport("user32")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32")] static extern bool ShowWindowAsync(IntPtr h,int cmd);
@@ -65,6 +66,14 @@ namespace Winjoshzeld {
             bars.Clear();
         }else Clear(true);
         monitors=LayoutKey();replacing=Prefs.Replace;
+        // A recovered session inherits taskbars hidden by its predecessor.
+        if(replacing && BarRecovery.Attempts>0 && !keepHidden){
+            EnumWindows(delegate(IntPtr h,IntPtr unused){
+                string name=Class(h);
+                if(Tray(name)&&(Prefs.Multi||name=="Shell_TrayWnd"))hidden.Add(h);
+                return true;
+            },IntPtr.Zero);
+        }
         if(replacing){
             if(!Prefs.Multi)foreach(var h in hidden.Where(h=>Class(h)=="Shell_SecondaryTrayWnd").ToArray()){
                 hidden.Remove(h);ShowWindowAsync(h,8);
@@ -350,7 +359,8 @@ namespace Winjoshzeld {
         };
         screen=m;scale=Scale;Height=76;Width=460;Left=(m.Bounds.Left+m.Bounds.Width*.5)/scale-230;Top=m.WorkingArea.Bottom/scale-Height;
         WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;AllowsTransparency=true;Background=Brushes.Transparent;
-        ShowInTaskbar=false;ShowActivated=false;Topmost=true;Title="Winjoshzeld • Barra";
+        ShowInTaskbar=false;ShowActivated=false;Topmost=true;
+        System.Windows.Automation.AutomationProperties.SetName(this,"Winjoshzeld • Barra");
         var row=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
         var edge=new Border{CornerRadius=UI.Z?new CornerRadius(29):new CornerRadius(12,24,12,24),BorderBrush=UI.Gold,BorderThickness=new Thickness(1),Height=58,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(0,0,0,3),Background=UI.Paint(UI.Z?"#F1092923":"#F1081723"),Child=row};
         Content=edge;
@@ -361,7 +371,11 @@ namespace Winjoshzeld {
         // Keep the active popup through mouse-down so Click can toggle it on release.
         // ShowActivated=false alone only affects the initial Show().
         SourceInitialized+=delegate{
-            HwndSource.FromHwnd(new WindowInteropHelper(this).Handle).AddHook(
+            // Floating toolbars are auxiliary surfaces. Files and Dashboard stay normal windows.
+            const int GWL_EXSTYLE=-20, WS_EX_TOOLWINDOW=0x80, WS_EX_APPWINDOW=0x40000;
+            var handle=new WindowInteropHelper(this).Handle;
+            SetWindowLong(handle,GWL_EXSTYLE,(GetWindowLong(handle,GWL_EXSTYLE)|WS_EX_TOOLWINDOW)&~WS_EX_APPWINDOW);
+            HwndSource.FromHwnd(handle).AddHook(
                 delegate(IntPtr hwnd,int msg,IntPtr wp,IntPtr lp,ref bool handled){
                     const int WM_MOUSEACTIVATE=0x21, WM_LBUTTONDOWN=0x201, WM_LBUTTONDBLCLK=0x203, MA_NOACTIVATE=3;
                     if(msg!=WM_MOUSEACTIVATE)return IntPtr.Zero;

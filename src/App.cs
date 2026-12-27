@@ -15,7 +15,7 @@ using Microsoft.Win32;
 [assembly:AssemblyTitle("Winjoshzeld")]
 [assembly:AssemblyProduct("Winjoshzeld")]
 [assembly:AssemblyCompany("Josh")]
-[assembly:AssemblyVersion("1.3.1.0")]
+[assembly:AssemblyVersion("1.3.2.0")]
 namespace Winjoshzeld {
  internal static class Prefs {
     public static readonly string Dir=Path.Combine(Machine.Local,"Winjoshzeld","App");
@@ -24,7 +24,7 @@ namespace Winjoshzeld {
     public static string Theme="Zonai";
     public static bool Motion=true,NewWindow=false,Multi=true,Lift=true,Replace=false,Resident=false;
     public static int Fps=75;
-    public static bool DesktopMenuEnabled=true;
+    public static bool DesktopMenuEnabled=true,RecoverBar;
     public static void Read(){
         Directory.CreateDirectory(Dir);
         if(!File.Exists(FileName))return;
@@ -33,11 +33,12 @@ namespace Winjoshzeld {
         Motion=!cfg.Contains("Motion=False"); Multi=!cfg.Contains("Multi=False");
         NewWindow=cfg.Contains("NewWindow=True"); Lift=!cfg.Contains("Lift=False");
         Replace=cfg.Contains("Replace=True"); Resident=cfg.Contains("Resident=True");
+        RecoverBar=cfg.Contains("RecoverBar=True");
         DesktopMenuEnabled=!cfg.Contains("DesktopMenu=False");
         Fps=cfg.Contains("Fps=60")?60:cfg.Contains("Fps=30")?30:75;
     }
     public static void Save(){
-        File.WriteAllLines(FileName+".tmp",new[]{"Theme="+Theme,"Motion="+Motion,"NewWindow="+NewWindow,"Multi="+Multi,"Lift="+Lift,"Replace="+Replace,"Resident="+Resident,"Fps="+Fps,"DesktopMenu="+DesktopMenuEnabled});
+        File.WriteAllLines(FileName+".tmp",new[]{"Theme="+Theme,"Motion="+Motion,"NewWindow="+NewWindow,"Multi="+Multi,"Lift="+Lift,"Replace="+Replace,"Resident="+Resident,"Fps="+Fps,"DesktopMenu="+DesktopMenuEnabled,"RecoverBar="+RecoverBar});
         if(File.Exists(FileName))File.Replace(FileName+".tmp",FileName,FileName+".bak");else File.Move(FileName+".tmp",FileName);
     }
  }
@@ -49,7 +50,7 @@ namespace Winjoshzeld {
     public static bool BarRunning {get{return running;}}
     public static bool Exiting;
     public static void Quit(){
-        Exiting=true;TaskDock.Stop();Current.Shutdown();
+        Exiting=true;BarRecovery.Stop();TaskDock.Stop();Current.Shutdown();
     }
     internal static readonly string id="Winjoshzeld."+WindowsIdentity.GetCurrent().User.Value+"."+Process.GetCurrentProcess().SessionId;
     static Mutex mutex;
@@ -63,14 +64,21 @@ namespace Winjoshzeld {
     }
     static void MainError(Exception ex){
         try {File.AppendAllText(log,DateTime.Now+" "+ex+Environment.NewLine);}catch{}
-        if(!Test)Report(ex.Message);
+        if(!Test&&!BarRecovery.Active)Report(ex.Message);
     }
     [STAThread] public static int Main(string[] args){
+        if(args.Length>0&&args[0]=="--bar-recovery")return BarRecovery.Watch(args);
         if(SetupWindow.Handles(args))return SetupWindow.Run(args);
         Test=args.Contains("--test");
         try {
             Prefs.Read();
             string arg=args.Length>0?args[0]:"--settings";
+            bool resuming=arg=="--resume-bar";
+            if(resuming){
+                if(args.Length!=2||!int.TryParse(args[1],out BarRecovery.Attempts)||BarRecovery.Attempts<1||
+                    BarRecovery.Attempts>3||!Prefs.RecoverBar||!Prefs.Resident)return 2;
+                arg="--dock";
+            }
             if(arg=="--folder"&&args.Length>1){
                 arg=args[1].TrimEnd('"');
                 if(arg.Length==2 && arg[1]==':')arg+="\\";
@@ -79,6 +87,7 @@ namespace Winjoshzeld {
             if(!Test){
                 bool first;mutex=new Mutex(true,@"Local\"+id,out first);
                 if(!first){
+                    if(resuming)return 0;
                     if(recovery){Report("Encerre o Winjoshzeld antes de mudar a integração.");return 2;}
                     using(var client=new NamedPipeClientStream(".",id,PipeDirection.Out,PipeOptions.None,TokenImpersonationLevel.Identification)){
                         client.Connect(2500);
@@ -100,10 +109,11 @@ namespace Winjoshzeld {
             }
             var app=new App{ShutdownMode=ShutdownMode.OnExplicitShutdown};
             UI.Apply();
-            app.SessionEnding+=delegate{Exiting=true;TaskDock.Stop();};
-            app.Exit+=delegate { DesktopClick.Set(false);FolderShortcut.Set(false);TaskDock.Stop();if(tray!=null)tray.Dispose(); };
+            app.SessionEnding+=delegate{Exiting=true;BarRecovery.Stop();TaskDock.Stop();};
+            app.Exit+=delegate { DesktopClick.Set(false);FolderShortcut.Set(false);if(Exiting||!BarRecovery.Active)TaskDock.Stop();if(tray!=null)tray.Dispose(); };
             app.DispatcherUnhandledException+=delegate(object s,DispatcherUnhandledExceptionEventArgs e){
-                TaskDock.Stop();MainError(e.Exception);e.Handled=true;app.Shutdown(1);
+                if(!BarRecovery.Active)TaskDock.Stop();
+                MainError(e.Exception);e.Handled=true;app.Shutdown(1);
             };
             app.Startup+=delegate{
                 if(Test) { Smoke(args); return; }
@@ -113,7 +123,7 @@ namespace Winjoshzeld {
                 Dispatch(arg);
             };
             return app.Run();
-        }catch(Exception ex){TaskDock.Stop();MainError(ex);return 1;}
+        }catch(Exception ex){if(!BarRecovery.Active)TaskDock.Stop();MainError(ex);return 1;}
         finally{GC.KeepAlive(mutex);}
     }
     static void Listen(){
@@ -229,6 +239,7 @@ namespace Winjoshzeld {
         w.Show();w.Activate();
     }
     public static void RunDock(){
+        BarRecovery.Configure(Prefs.RecoverBar&&Prefs.Resident);
         if(!running){
             running=true;
             tray=new Forms.NotifyIcon{Text="Winjoshzeld",Icon=System.Drawing.Icon.ExtractAssociatedIcon(Prefs.Exe),Visible=true};
@@ -251,7 +262,7 @@ namespace Winjoshzeld {
         Art.Refresh();
         if(popup!=null)popup.Close();
         if(Prefs.Resident)RunDock();
-        else if(running){DesktopClick.Set(false);TaskDock.Stop();tray.Dispose();tray=null;running=false;}
+        else if(running){BarRecovery.Stop();DesktopClick.Set(false);TaskDock.Stop();tray.Dispose();tray=null;running=false;}
         if(settings!=null){settings.Rebuild();UI.Reframe(settings);}
         Settings();
     }

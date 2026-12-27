@@ -9,7 +9,7 @@ namespace Winjoshzeld{
     string theme=Prefs.Theme;int fps=Prefs.Fps;
     Button z,s,apply,onlyApp;
     WrapPanel rates;
-    CheckBox motion,lift,folders,resident,replace,multi,login,newWindow,desktopMenu;
+    CheckBox motion,lift,folders,resident,replace,multi,login,newWindow,desktopMenu,recover;
     StackPanel options;
     public Dashboard(){
         Title="Winjoshzeld";Width=930;Height=Math.Min(692,SystemParameters.WorkArea.Height-18);
@@ -70,6 +70,9 @@ namespace Winjoshzeld{
         lift=Choice("Elevar ícones ao passar o mouse",Prefs.Lift);
         Heading("Barra e atalhos",17);
         resident=Choice("Usar a barra do Winjoshzeld",App.BarRunning);
+        recover=Choice("Recuperar a barra se o processo for interrompido",Prefs.RecoverBar);
+        recover.ToolTip="Um processo auxiliar reabre a barra nesta sessão. Use Encerrar o app para sair por completo.";
+        recover.IsEnabled=resident.IsChecked==true;
         multi=Choice("Exibir em todos os monitores",Prefs.Multi);
         replace=Choice("Ocultar a barra do Windows enquanto o app estiver aberto",Prefs.Replace);
         desktopMenu=Choice("Menu temático no botão direito da área de trabalho",Prefs.DesktopMenuEnabled);
@@ -80,8 +83,8 @@ namespace Winjoshzeld{
         newWindow=Choice("Abrir cada pasta em uma nova janela",Prefs.NewWindow);
         folders=Choice("Usar o Winjoshzeld para pastas e Win + E",Integration.Folders);
         Hint("O atalho funciona enquanto o app está aberto. Mantenha o EXE no mesmo local e desmarque antes de removê-lo.");
-        resident.Unchecked+=delegate{replace.IsChecked=false;login.IsChecked=false;UpdateAction();};
-        resident.Checked+=delegate{replace.IsChecked=true;UpdateAction();};
+        resident.Unchecked+=delegate{replace.IsChecked=false;login.IsChecked=false;recover.IsEnabled=false;UpdateAction();};
+        resident.Checked+=delegate{replace.IsChecked=true;recover.IsEnabled=true;UpdateAction();};
         replace.Checked+=delegate{resident.IsChecked=true;};login.Checked+=delegate{resident.IsChecked=true;};
         UpdateAction();
     }
@@ -129,6 +132,7 @@ namespace Winjoshzeld{
             Integration.Set(login.IsChecked==true,folders.IsChecked==true);
             Prefs.Theme=theme;Prefs.Fps=fps;Prefs.Motion=motion.IsChecked==true;Prefs.Lift=lift.IsChecked==true;
             Prefs.DesktopMenuEnabled=desktopMenu.IsChecked==true;
+            Prefs.RecoverBar=recover.IsChecked==true;
             Prefs.NewWindow=newWindow.IsChecked==true;Prefs.Multi=multi.IsChecked==true;Prefs.Replace=replace.IsChecked==true;Prefs.Resident=resident.IsChecked==true;
             App.Apply();
         }catch(Exception e){App.Report(e.Message);}

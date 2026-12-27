@@ -38,6 +38,12 @@ Ao ativar o início automático, o painel cria a entrada `Winjoshzeld` em `CV\Ru
 
 ## Recuperação
 
+Com a barra ativa, fechar a janela de Configurações ou de Arquivos mantém os atalhos disponíveis. Em **Barra e atalhos**, a opção **Recuperar a barra se o processo for interrompido** inicia um segundo processo do Winjoshzeld, visível no Gerenciador de Tarefas. A opção vem desmarcada em perfis novos e vale para a sessão atual. **Iniciar com o Windows** continua independente.
+
+Se o processo principal parar, o auxiliar reabre a barra com o tema e os monitores configurados. Janelas abertas e operações de arquivos em andamento não são recuperadas. Encerrar os dois processos juntos impede a recuperação. Depois de três reinícios consecutivos sem um minuto de funcionamento estável, o auxiliar interrompe as tentativas e solicita a restauração da barra do Windows se ela estava oculta.
+
+### Sair e restaurar o Windows
+
 1. Para sair, escolha **Encerrar o app**. A barra original deve reaparecer.
 2. Para devolver a abertura de pastas ao Windows, desmarque **Usar o Winjoshzeld para pastas e Win + E** no painel e aplique.
 3. Se o aplicativo já estiver fechado e a barra continuar oculta, use o PowerShell para executar a recuperação. Ela também desativa a inicialização automática do app, sua barra e a integração de pastas.

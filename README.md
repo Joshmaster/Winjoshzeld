@@ -26,6 +26,7 @@ No **Zonai**, um olho verde pulsa entre círculos de runas douradas. No **Sheika
 ### Na área de trabalho
 
 - **Barra de tarefas** · Clique com o botão direito em um aplicativo e selecione **Fixar na barra de tarefas**. O atalho permanece na barra do Winjoshzeld mesmo depois de fechar a janela.
+- **Segundo plano** · Feche Arquivos e Configurações para manter apenas a barra ativa. Em **Barra e atalhos**, ative **Recuperar a barra se o processo for interrompido** para reabri-la automaticamente na sessão atual. Use **Encerrar o app** para sair.
 - **Iniciar** · Encontre um aplicativo pela busca, navegue por categoria ou fixe seus favoritos.
 - **Arquivos** · Em **Este Computador**, acesse as unidades ou clique em **Propriedades do sistema** para consultar as especificações do PC. Use **Alt + Enter** em um arquivo, pasta ou unidade para ver suas propriedades.
 - **Controles rápidos** · Ajuste o volume e acesse as opções de rede direto da barra.
@@ -62,6 +63,7 @@ Use o Windows PowerShell de 64 bits na raiz do repositório.
 .\Build.ps1 -Setup                  # bin\Winjoshzeld-Setup.exe
 .\Build.ps1                         # bin\Winjoshzeld.exe sem instalador
 .\qa\Run.ps1                        # interface dos dois temas
+.\qa\Recovery.ps1                   # recuperação e saída em uma cópia isolada
 .\qa\Installer.ps1                  # ciclo do instalador em perfil temporário
 .\Build.ps1 -Sandbox
 Start-Process .\bin\Winjoshzeld-Test.exe -Wait -WindowStyle Hidden
