@@ -28,7 +28,7 @@ Edit-Sandbox 'src\Launcher.cs' 'Process.Start(Path.Combine(Environment.SystemDir
 Edit-Sandbox 'src\Quick.cs' 'Process.Start(url)' 'Audit.Cmd(url)'
 Edit-Sandbox 'src\Quick.cs' 'var volume=(Volume)obj;' 'var volume=new Audit.Audio();'
 Edit-Sandbox 'src\Files.cs' 'Clipboard.' 'Audit.Clip.'
-Edit-Sandbox 'src\Files.cs' 'int error=SHFileOperation(ref op);' 'int error=Audit.Transfer(action,files,current);'
+Edit-Sandbox 'src\Files.cs' 'int error=SHFileOperation(ref op);' 'int error=Audit.Transfer(action,files,current,op.flags);'
 Edit-Sandbox 'src\Files.cs' 'SHObjectProperties(owner,2,path,null)' 'Audit.Cmd("properties:"+path)'
 Edit-Sandbox 'src\Files.cs' 'Process.Start(System.IO.Path.Combine(Environment.SystemDirectory,"SystemPropertiesAdvanced.exe"))' 'Audit.Cmd("advanced")'
 Edit-Sandbox 'src\Files.cs' 'try{Process.Start(new ProcessStartInfo("ms-settings:about"){UseShellExecute=true});}' 'try{Audit.Cmd("ms-settings:about");}'

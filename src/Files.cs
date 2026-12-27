@@ -235,7 +235,7 @@ namespace Winjoshzeld
             bar.Children.Add(copy=ActionButton("Copiar","Copiar (Ctrl + C)",delegate{ Copy(false); }));
             bar.Children.Add(paste=ActionButton("Colar","Colar (Ctrl + V)",Paste));
             bar.Children.Add(rename=ActionButton("Renomear","Renomear (F2)",Rename));
-            bar.Children.Add(delete=ActionButton("Excluir","Mover para a Lixeira (Delete)",Recycle));
+            bar.Children.Add(delete=ActionButton("Excluir","Delete para mover à Lixeira · Shift + Delete para excluir permanentemente",Recycle));
             toggle=ActionButton("✓ Ocultos","Mostrar ou ocultar itens ocultos (Ctrl + H)",ToggleHidden);
             bar.Children.Add(toggle);
             bar.Children.Add(detailsButton=ActionButton("Detalhes","Painel de detalhes (Alt + P)",TogglePane));
@@ -549,11 +549,13 @@ namespace Winjoshzeld
             Func<Entry,IComparable> by=e=>sort==1?(IComparable)e.Date:sort==2?(IComparable)e.Kind:sort==3?(IComparable)e.Bytes:e.Name.ToUpperInvariant();
             var view=(descending?ordered.ThenByDescending(by):ordered.ThenBy(by)).ThenBy(x=>x.Name).ToList();
             for(int i=0;i<4;i++) columns[i].Content=labels[i]+(sort==i?(descending?"  ↓":"  ↑"):"");
+            bool focused=list.IsKeyboardFocusWithin;
             list.ItemsSource=view;
             if(selected.Length>0) {
                 var paths=new HashSet<string>(selected,StringComparer.OrdinalIgnoreCase);
                 foreach(var entry in view.Where(x=>paths.Contains(x.Path))) list.SelectedItems.Add(entry);
             }
+            if(focused&&!list.IsKeyboardFocusWithin)list.Focus();
             UpdatePreview();
         }
         void History(int direction)
@@ -831,11 +833,14 @@ namespace Winjoshzeld
         [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
 
         // Delegate confirmation, collisions and recycle-bin fallback to the Windows shell.
-        bool Operate(uint action,string[] files)
+        const ushort AllowUndo=0x40, WarnPermanent=0x4000;
+        bool Operate(uint action,string[] files,bool permanent=false)
         {
             if(busy || loading || current==null || files.Length==0) return false;
             busy=true;
-            var op=new ShellOperation { hwnd=new System.Windows.Interop.WindowInteropHelper(this).Handle, op=action, flags=0x40 };
+            var op=new ShellOperation { hwnd=new System.Windows.Interop.WindowInteropHelper(this).Handle, op=action, flags=AllowUndo };
+            // Ask the shell to warn before irreversible deletion, including on volumes without a bin.
+            if(action==3)op.flags=permanent?WarnPermanent:(ushort)(AllowUndo|WarnPermanent);
             try {
                 foreach(string path in files) {
                     if(String.IsNullOrEmpty(path) || path.IndexOfAny(new[]{'*','?','\0'})>=0 || !System.IO.Path.IsPathRooted(path) ||
@@ -867,10 +872,11 @@ namespace Winjoshzeld
                 if(Operate(move?1u:2u,files) && move && seq==GetClipboardSequenceNumber()) Clipboard.Clear();
             } catch(Exception err) { App.Report(err.Message); }
         }
-        void Recycle()
+        void Recycle(){DeleteSelection(false);}
+        void DeleteSelection(bool permanent)
         {
-            if(current==null || list.SelectedItems.Count==0) return;
-            Operate(3,Selected());
+            if(current==null||loading||busy||list.SelectedItems.Count==0)return;
+            Operate(3,Selected(),permanent);
         }
         void Keys(object sender,KeyEventArgs e)
         {
@@ -880,6 +886,11 @@ namespace Winjoshzeld
             else if(mods==ModifierKeys.Control && key==Key.F) { filter.Focus(); filter.SelectAll(); }
             else if(address.IsKeyboardFocusWithin || filter.IsKeyboardFocusWithin) return;
             else if(loading&&list.IsKeyboardFocusWithin&&key!=Key.Tab) { e.Handled=true;return; }
+            else if(key==Key.Delete&&(mods==ModifierKeys.None||mods==ModifierKeys.Shift)){
+                if(crumbs.IsKeyboardFocusWithin||places.Values.Any(b=>b.IsKeyboardFocusWithin))return;
+                e.Handled=true;
+                if(!e.IsRepeat)DeleteSelection(mods==ModifierKeys.Shift);
+            }
             else if(mods==ModifierKeys.Alt && key==Key.Left) History(-1);
             else if(mods==ModifierKeys.Alt && key==Key.Right) History(1);
             else if(mods==ModifierKeys.Alt && key==Key.Up) ParentFolder();
@@ -894,13 +905,12 @@ namespace Winjoshzeld
             else if(mods==ModifierKeys.Control && key==Key.C) Copy(false);
             else if(mods==ModifierKeys.Control && key==Key.X) Copy(true);
             else if(mods==ModifierKeys.Control && key==Key.V) Paste();
-            else if(mods==ModifierKeys.Control && key==Key.A) list.SelectAll();
+            else if(mods==ModifierKeys.Control && key==Key.A) { list.Focus();list.SelectAll(); }
             else if(mods!=ModifierKeys.None) return;
             else if(key==Key.F2) Rename();
             else if(key==Key.F5) Reload();
             else if(key==Key.Back) ParentFolder();
             else if(key==Key.Enter && list.IsKeyboardFocusWithin) OpenSelected();
-            else if(key==Key.Delete && list.IsKeyboardFocusWithin) Recycle();
             else return;
             e.Handled=true;
         }

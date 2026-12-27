@@ -53,6 +53,8 @@ Para experimentar sem instalar, extraia a [versão portátil](https://github.com
 | <kbd>Win</kbd> + <kbd>E</kbd> | Abrir Arquivos com a integração ativa e o app em execução |
 | <kbd>Shift</kbd> + botão direito | Usar o menu original na área de trabalho |
 | <kbd>Ctrl</kbd> + <kbd>H</kbd> | Alternar itens ocultos em Arquivos |
+| <kbd>Delete</kbd> | Mover a seleção para a Lixeira. O Windows avisa se não puder usar a Lixeira. |
+| <kbd>Shift</kbd> + <kbd>Delete</kbd> | Excluir a seleção permanentemente após confirmação |
 | <kbd>Alt</kbd> + <kbd>Enter</kbd> | Ver as propriedades do item em foco ou do sistema em **Este Computador** sem seleção |
 
 <details>

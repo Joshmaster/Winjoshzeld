@@ -2,10 +2,12 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Automation;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -33,13 +35,18 @@ internal static class Audit {
     public static void SetDataObject(DataObject d,bool persist){data=d;}
     public static object GetData(string s){return data.GetData(s);}
  }
- public static int Transfer(uint action,string[] paths,string target){
+ static int deleteFlags;
+ public static int Transfer(uint action,string[] paths,string target,ushort flags){
     foreach(var src in paths){
         foreach(var path in new[]{src,target})if(!Path.GetFullPath(path).StartsWith(Root+"\\",StringComparison.OrdinalIgnoreCase))throw new Exception("fora do teste");
         var dst=Path.Combine(target,Path.GetFileName(src));
         if(action==2)File.Copy(src,dst);
         else if(action==1)File.Move(src,dst);
-        else if(action==3)File.Move(src,Path.Combine(Root,Guid.NewGuid().ToString()));
+        else if(action==3){
+            deleteFlags=flags;
+            var removed=Path.Combine(Root,Guid.NewGuid().ToString());
+            if(Directory.Exists(src))Directory.Move(src,removed);else File.Move(src,removed);
+        }
         else throw new Exception("operação");
     }return 0;
  }
@@ -167,6 +174,52 @@ internal static class Audit {
  static void Select(ListBox list,string name){
     list.UnselectAll();
     list.SelectedItem=list.Items.Cast<object>().First(o=>o.GetType().GetProperty("Name").GetValue(o,null).ToString()==name);Wait();
+ }
+ // Route a WPF key on this thread only. Never send Delete to the foreground application.
+ [DllImport("user32.dll")]static extern bool GetKeyboardState(byte[] state);
+ [DllImport("user32.dll")]static extern bool SetKeyboardState(byte[] state);
+ static void PressKey(Files w,Key key,ModifierKeys mods){
+    byte[] saved=new byte[256],keys=new byte[256];
+    if(!GetKeyboardState(saved))throw new Exception("estado do teclado");
+    if(mods==ModifierKeys.Shift)keys[16]=keys[160]=128;
+    if(mods==ModifierKeys.Control)keys[17]=keys[162]=128;
+    try{
+        if(!SetKeyboardState(keys)||Keyboard.Modifiers!=mods)throw new Exception("modificador");
+        w.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(w),0,key){
+            RoutedEvent=Keyboard.PreviewKeyDownEvent
+        });
+    }finally{SetKeyboardState(saved);}
+    Ready(w);
+ }
+ static void DeleteTests(){
+    var dir=Directory.CreateDirectory(Path.Combine(Root,"delete-"+Prefs.Theme)).FullName;
+    var folder=Directory.CreateDirectory(Path.Combine(dir,"Pasta teste")).FullName;
+    var path=Path.Combine(dir,"texto.txt");
+    File.WriteAllText(Path.Combine(folder,"teste.txt"),"audit");
+    File.WriteAllText(path,"audit");
+    var w=new Files(dir);UI.Chrome(w);w.Show();w.Activate();Ready(w);
+    var list=Field<ListBox>(w,"list");
+    var filter=Field<TextBox>(w,"filter");
+    Select(list,"Pasta teste");filter.Focus();deleteFlags=0;
+    PressKey(w,Key.Delete,ModifierKeys.None);PressKey(w,Key.Delete,ModifierKeys.Shift);
+    Check(deleteFlags==0&&Directory.Exists(folder),"Delete e Shift+Delete protegidos no filtro");
+    Call(w,"EditAddress");
+    PressKey(w,Key.Delete,ModifierKeys.Shift);
+    Check(deleteFlags==0&&Directory.Exists(folder),"Shift+Delete protegido no endereço");
+    list.Focus();Select(list,"Pasta teste");
+    PressKey(w,Key.Delete,ModifierKeys.Control);
+    Check(deleteFlags==0&&Directory.Exists(folder),"Ctrl+Delete ignorado");
+    PressKey(w,Key.Delete,ModifierKeys.Shift);
+    Check(deleteFlags==0x4000&&!Directory.Exists(folder)&&File.Exists(path),"Shift+Delete de pasta com aviso");
+    Directory.CreateDirectory(folder);Call(w,"Reload");Ready(w);
+    Field<Button>(w,"detailsButton").Focus();
+    PressKey(w,Key.A,ModifierKeys.Control);
+    Check(list.SelectedItems.Count==2&&list.IsKeyboardFocusWithin,"Ctrl+A devolve foco à lista");
+    deleteFlags=0;PressKey(w,Key.Delete,ModifierKeys.None);
+    Check(deleteFlags==0x4040&&list.Items.Count==0&&!File.Exists(path)&&!Directory.Exists(folder),"Delete de arquivo e pasta para Lixeira");
+    deleteFlags=0;PressKey(w,Key.Delete,ModifierKeys.Shift);
+    Check(deleteFlags==0,"exclusão ignorada sem seleção");
+    w.Close();
  }
  static void FileTests(){
     var dir=Directory.CreateDirectory(Path.Combine(Root,Prefs.Theme)).FullName;
@@ -330,7 +383,7 @@ internal static class Audit {
     SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));
     foreach(string theme in new[]{"Sheikah","Zonai"}){
         Prefs.Theme=theme;UI.Apply();Console.WriteLine(theme);
-        Group("painel",Panel);Group("iniciar",Start);Group("controles",Panels);Group("arquivos",FileTests);Group("desktop",Desktop);Group("barra",DockTest);
+        Group("painel",Panel);Group("iniciar",Start);Group("controles",Panels);Group("arquivos",FileTests);Group("exclusão",DeleteTests);Group("desktop",Desktop);Group("barra",DockTest);
     }
     Console.WriteLine("checks="+checks+" failures="+errors);
     app.Shutdown();return errors==0?0:1;
