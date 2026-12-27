@@ -15,16 +15,33 @@ using System.Windows.Threading;
 namespace Winjoshzeld {
 internal static partial class Audit {
  public static readonly string Root=Path.Combine(Path.GetTempPath(),"wj-case-"+Guid.NewGuid().ToString("N"));
- public static readonly System.Windows.Forms.Screen Display=System.Windows.Forms.Screen.AllScreens
-    .OrderBy(s=>(long)s.Bounds.Width*s.Bounds.Height).First();
+ public static readonly System.Windows.Forms.Screen Display=SelectDisplay();
+ static System.Windows.Forms.Screen SelectDisplay(){
+    string requested=Environment.GetEnvironmentVariable("WJ_SCREEN");
+    if(!String.IsNullOrWhiteSpace(requested)){
+        var exact=System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s=>String.Equals(s.DeviceName,requested,StringComparison.OrdinalIgnoreCase));
+        if(exact==null)throw new InvalidOperationException("Monitor de teste ausente: "+requested);
+        return exact;
+    }
+    return System.Windows.Forms.Screen.AllScreens.OrderBy(s=>(long)s.Bounds.Width*s.Bounds.Height).First();
+ }
  static void Locate(Window w){
     typeof(App).GetMethod("Place",BindingFlags.NonPublic|BindingFlags.Static).Invoke(null,new object[]{w,0});
  }
  static void Fits(Window w){
+    if(w==null)throw new Exception("janela não foi aberta no monitor "+Display.DeviceName);
     Wait(260);
     var rect=Display.WorkingArea;double scale=TaskDock.Scale;
     Check(w.Left*scale>=rect.Left-1&&w.Top*scale>=rect.Top-1&&(w.Left+w.ActualWidth)*scale<=rect.Right+1&&
         (w.Top+w.ActualHeight)*scale<=rect.Bottom+1,w.GetType().Name+" dentro da área útil "+w.Left+","+w.Top+" "+w.ActualWidth+"x"+w.ActualHeight);
+ }
+ static Launcher OpenLauncher(bool search=false){
+    var old=WindowOf<Launcher>();
+    if(old!=null){old.Close();Wait(80);}
+    App.Menu(search,Display);Wait(250);
+    var opened=WindowOf<Launcher>();
+    if(opened==null)throw new Exception("Iniciar não abriu no monitor "+Display.DeviceName);
+    return opened;
  }
  static int errors,checks;
  static string last;
@@ -142,7 +159,7 @@ internal static partial class Audit {
     Prefs.Replace=Prefs.Resident=false;Prefs.Multi=Prefs.Motion=Prefs.Lift=Prefs.NewWindow=true;
  }
  static void Start(){
-    App.Menu(false);Wait(250);var w=WindowOf<Launcher>();Fits(w);
+    var w=OpenLauncher();Fits(w);
     for(int i=0;i<80&&(bool)typeof(Launcher).GetField("pending",BindingFlags.NonPublic|BindingFlags.Static).GetValue(null);i++)Wait(100);
     var fps=Art.Frames;var skipped=Art.Skipped;
     var sample=System.Diagnostics.Stopwatch.StartNew();Wait(1600);sample.Stop();
@@ -158,19 +175,23 @@ internal static partial class Audit {
         var b=All<Button>(w).First(x=>x.ToolTip as string=="Arquivos");var m=(MenuItem)b.ContextMenu.Items[0];string head=m.Header.ToString();Menu(m);
         Check(File.Exists(Path.Combine(Root,"fixados.txt")),head);
     }
-    Click(w,"Limpar");Click(w,"Ordem alfabética");
+    Click(w,"Limpar");
+    var mode=All<Button>(w).FirstOrDefault(b=>Label(b)=="Ordem alfabética"||Label(b)=="Por categoria");
+    if(mode==null)throw new Exception("alternância de ordem ausente após fixar");
+    if(Label(mode)=="Ordem alfabética")Click(mode);
+    Check(All<Button>(w).Any(b=>Label(b)=="Por categoria"),"ordem alfabética após fixar");
     var external=All<Button>(w).First(b=>b.ToolTip is string && (string)b.ToolTip!="Arquivos");
     last=null;Click(external);Check(last=="launch","abrir aplicativo simulado");
-    App.Menu(false);Wait();w=WindowOf<Launcher>();
+    w=OpenLauncher();
     Click(w,"Energia");Click(w,"Voltar");
     foreach(string op in new[]{"Bloquear","Suspender","Desligar","Reiniciar"}){
         Click(w,"Energia");Click(w,op);Click(w,"Cancelar");Check(w.IsVisible,"cancelar "+op);
         Click(w,"Energia");Click(w,op);last=null;Click(w,op);
         Check(!w.IsVisible && last==(op=="Desligar"?"/s /t 0":op=="Reiniciar"?"/r /t 0":op),"simulação "+op);
-        App.Menu(false);Wait();w=WindowOf<Launcher>();
+        w=OpenLauncher();
     }
     Click(w,"Configurações");Check(WindowOf<Dashboard>()!=null,"configurações");WindowOf<Dashboard>().Close();
-    App.Menu(false);Wait();Click(WindowOf<Launcher>(),"Arquivos");Check(WindowOf<Files>()!=null,"arquivos");
+    w=OpenLauncher();Click(w,"Arquivos");Check(WindowOf<Files>()!=null,"arquivos");
  }
  static void Panels(){
     App.Popup(new CalendarPanel());var cal=WindowOf<CalendarPanel>();Fits(cal);
@@ -491,26 +512,25 @@ internal static partial class Audit {
         }
     }
     w.Close();Wait();
+    if(Environment.GetEnvironmentVariable("WJ_PRIVATE_DESKTOP")=="1"){
+        Console.WriteLine("SKIP menu de item real do desktop: Explorer não existe no desktop privado");
+        return;
+    }
     // The item menu used to be skipped completely, which allowed Explorer's
     // native menu to appear. Select a real desktop icon through UI Automation
     // and verify that its shell verbs are rendered by the themed window.
-    AutomationElement desktop=null;
-    var lists=AutomationElement.RootElement.FindAll(TreeScope.Descendants,
-        new PropertyCondition(AutomationElement.ClassNameProperty,"SysListView32"));
-    foreach(AutomationElement candidate in lists){
-        int handle=(int)candidate.GetCurrentPropertyValue(AutomationElement.NativeWindowHandleProperty);
-        if(handle==0)continue;
-        var parent=NativeParent(new IntPtr(handle));
-        if(NativeClass(parent)=="SHELLDLL_DefView"){
-            var root=NativeClass(NativeParent(parent));
-            if(root=="WorkerW"||root=="Progman"){desktop=candidate;break;}
-        }
-    }
+    IntPtr desktopHandle=DesktopListView();
+    AutomationElement desktop=desktopHandle==IntPtr.Zero?null:AutomationElement.FromHandle(desktopHandle);
     var icons=desktop==null?null:desktop.FindAll(TreeScope.Children,
         new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.ListItem));
-    Check(icons!=null&&icons.Count>0,"icone real disponivel no desktop");
-    if(icons!=null&&icons.Count>0){
-        var select=icons[0].GetCurrentPattern(SelectionItemPattern.Pattern) as SelectionItemPattern;
+    AutomationElement icon=null;
+    if(icons!=null)foreach(AutomationElement candidate in icons){
+        var bounds=candidate.Current.BoundingRectangle;
+        if(!bounds.IsEmpty&&Display.Bounds.Contains((int)(bounds.Left+bounds.Width*.5),(int)(bounds.Top+bounds.Height*.5))){icon=candidate;break;}
+    }
+    Check(icon!=null,"icone real disponivel no "+Display.DeviceName);
+    if(icon!=null){
+        var select=icon.GetCurrentPattern(SelectionItemPattern.Pattern) as SelectionItemPattern;
         select.Select();Wait(80);
         DesktopMenu.Open(Display.WorkingArea.Left+90,Display.WorkingArea.Top+110,true);Wait(120);
         w=WindowOf<DesktopMenu>();
@@ -520,6 +540,19 @@ internal static partial class Audit {
         Check(itemRows.Any(x=>x.StartsWith("Propriedades",StringComparison.CurrentCultureIgnoreCase)||x.StartsWith("Properties",StringComparison.OrdinalIgnoreCase)),"verbo Propriedades do item");
         w.Close();
     }
+ }
+ delegate bool EnumWindowProc(IntPtr h,IntPtr data);
+ [DllImport("user32")]static extern bool EnumWindows(EnumWindowProc callback,IntPtr data);
+ [DllImport("user32",CharSet=CharSet.Unicode)]static extern IntPtr FindWindowEx(IntPtr parent,IntPtr after,string className,string title);
+ static IntPtr DesktopListView(){
+    IntPtr found=IntPtr.Zero;
+    EnumWindows(delegate(IntPtr top,IntPtr data){
+        IntPtr view=FindWindowEx(top,IntPtr.Zero,"SHELLDLL_DefView",null);
+        if(view==IntPtr.Zero)return true;
+        found=FindWindowEx(view,IntPtr.Zero,"SysListView32",null);
+        return found==IntPtr.Zero;
+    },IntPtr.Zero);
+    return found;
  }
  [DllImport("user32")]static extern IntPtr GetParent(IntPtr h);
  [DllImport("user32",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,System.Text.StringBuilder text,int cap);

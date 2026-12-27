@@ -127,9 +127,13 @@ internal static partial class Audit {
  }
  [System.Runtime.InteropServices.DllImport("user32")] static extern IntPtr WindowFromPoint(System.Drawing.Point p);
  [System.Runtime.InteropServices.DllImport("user32")] static extern IntPtr GetAncestor(IntPtr h,int flag);
+ [System.Runtime.InteropServices.DllImport("user32")] static extern bool SetCursorPos(int x,int y);
  [System.Runtime.InteropServices.DllImport("user32")] static extern void mouse_event(uint flags,int x,int y,int data,UIntPtr extra);
+ [System.Runtime.InteropServices.DllImport("user32")] static extern bool PostMessage(IntPtr h,uint message,IntPtr w,IntPtr l);
+ [System.Runtime.InteropServices.DllImport("user32")] static extern bool ScreenToClient(IntPtr h,ref System.Drawing.Point p);
  [System.Runtime.InteropServices.DllImport("user32")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int width,int height,uint flags);
  static void MousePanels(TaskDock dock){
+    bool virtualInput=Environment.GetEnvironmentVariable("WJ_VIRTUAL_MOUSE")=="1";
     var saved=System.Windows.Forms.Cursor.Position;
     try{
         // A standalone dock does not pass through RunDock. Reserve its true popup
@@ -141,34 +145,73 @@ internal static partial class Audit {
         var handle=new System.Windows.Interop.WindowInteropHelper(dock).Handle;
         foreach(var name in new[]{"Iniciar","Pesquisar","Rede e volume","Calendário"}){
             var control=All<Button>(dock).First(b=>AutomationProperties.GetName(b).StartsWith(name));
+            bool tooltips=ToolTipService.GetIsEnabled(control);
+            ToolTipService.SetIsEnabled(control,false);
             int clicks=0;control.Click+=delegate{clicks++;};
-            foreach(bool open in new[]{true,false}){
-                // The user's real dock remains active during this isolated test.
-                // Restack only this private test window for the click, without
-                // moving, resizing, activating, or changing the system taskbar.
-                SetWindowPos(handle,new IntPtr(-1),0,0,0,0,0x13);
-                Point where=control.PointToScreen(new Point(control.ActualWidth/2,control.ActualHeight/2));
-                var point=new System.Drawing.Point((int)where.X,(int)where.Y);
-                // Opening a popup transfers activation and WPF can keep the old
-                // IsMouseOver value until Windows receives a real move message.
-                System.Windows.Forms.Cursor.Position=new System.Drawing.Point(point.X-2,point.Y);
-                Wait(25);
-                System.Windows.Forms.Cursor.Position=point;Wait(110);
-                // A WPF ToolTip can become the top-level result of WindowFromPoint
-                // while remaining input-transparent. The Click counter and popup
-                // state below prove that the real mouse event reached this button.
-                if(System.Windows.Forms.Cursor.Position!=point||
-                   System.Windows.Forms.Control.MouseButtons!=System.Windows.Forms.MouseButtons.None||!control.IsMouseOver)
-                    throw new Exception("ponteiro fora do alvo "+name);
-                mouse_event(2,0,0,0,UIntPtr.Zero);
-                try{Wait(70);}finally{mouse_event(4,0,0,0,UIntPtr.Zero);}
-                Wait(350);
-                Check(clicks==(open?1:2)&&App.PopupOn(Display)==open,"mouse "+name+" aberto="+open);
-            }
+            try{
+                foreach(bool open in new[]{true,false}){
+                    // The user's real dock remains active during this isolated test.
+                    // Restack only this private test window for the click, without
+                    // moving, resizing, activating, or changing the system taskbar.
+                    Point where=control.PointToScreen(new Point(control.ActualWidth/2,control.ActualHeight/2));
+                    var point=new System.Drawing.Point((int)where.X,(int)where.Y);
+                    bool aimed=false;
+                    IntPtr found=IntPtr.Zero;
+                     var client=point;
+                     if(!ScreenToClient(handle,ref client))throw new Exception("coordenada virtual inválida "+name);
+                     IntPtr packed=new IntPtr((client.Y<<16)|(client.X&0xffff));
+                    for(int attempt=0;attempt<8&&!aimed;attempt++){
+                        SetWindowPos(handle,new IntPtr(-1),0,0,0,0,0x13);
+                         if(virtualInput){
+                             control.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0){RoutedEvent=UIElement.MouseEnterEvent});
+                             Wait(40);
+                             aimed=control.IsVisible&&control.IsEnabled&&
+                                 control.InputHitTest(new Point(control.ActualWidth*.5,control.ActualHeight*.5))!=null;
+                             continue;
+                         }
+                        SetCursorPos(point.X-3-attempt,point.Y);
+                        Wait(30);
+                        SetCursorPos(point.X,point.Y);Wait(75);
+                        // Reassert immediately before the physical button-down.
+                        // This also protects the run from unrelated pointer motion.
+                        SetCursorPos(point.X,point.Y);
+                        // IsMouseOver can remain stale after a popup transfers focus.
+                        // Native hit testing proves that this exact physical point is
+                        // owned by the private dock; the click counter and popup state
+                        // below prove that the intended WPF button received the event.
+                        found=GetAncestor(WindowFromPoint(point),2);
+                        aimed=System.Windows.Forms.Cursor.Position==point&&
+                            System.Windows.Forms.Control.MouseButtons==System.Windows.Forms.MouseButtons.None&&
+                            found==handle;
+                    }
+                    if(!aimed)
+                        throw new Exception("ponteiro fora do alvo "+name+" ponto="+point+
+                            " esperado=0x"+handle.ToInt64().ToString("X")+
+                            " encontrado=0x"+found.ToInt64().ToString("X")+
+                            " cursor="+System.Windows.Forms.Cursor.Position+
+                            " botoes="+System.Windows.Forms.Control.MouseButtons+
+                            " dock="+dock.Left+","+dock.Top+" "+dock.ActualWidth+"x"+dock.ActualHeight+
+                            " controle="+where+" "+control.ActualWidth+"x"+control.ActualHeight);
+                     if(virtualInput){
+                         UI.Press(control);Wait(35);
+                         var invoke=(IInvokeProvider)new ButtonAutomationPeer(control).GetPattern(PatternInterface.Invoke);
+                         invoke.Invoke();Wait(70);
+                         control.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0){RoutedEvent=UIElement.MouseLeaveEvent});
+                     }else{
+                         mouse_event(2,0,0,0,UIntPtr.Zero);
+                         try{Wait(70);}finally{SetCursorPos(point.X,point.Y);mouse_event(4,0,0,0,UIntPtr.Zero);}
+                     }
+                    Wait(350);
+                    var active=Application.Current.Windows.Cast<Window>().FirstOrDefault(w=>w.IsVisible&&
+                        (w is Launcher||w is Quick||w is CalendarPanel));
+                    Check(clicks==(open?1:2)&&App.PopupOn(Display)==open,(virtualInput?"mouse virtual ":"mouse ")+name+" aberto="+open+
+                        " cliques="+clicks+" painel="+(active==null?"nenhum":active.GetType().Name));
+                }
+            }finally{ToolTipService.SetIsEnabled(control,tooltips);}
         }
     }finally{
         typeof(App).GetField("running",BindingFlags.Static|BindingFlags.NonPublic).SetValue(null,false);
-        System.Windows.Forms.Cursor.Position=saved;
+        if(!virtualInput)System.Windows.Forms.Cursor.Position=saved;
     }
  }
  static void StartFocus(){
@@ -179,7 +222,7 @@ internal static partial class Audit {
         Check(start.Focusable&&start.IsTabStop&&AutomationProperties.GetAutomationId(start)=="Dock.Start"&&start.BorderThickness.Left>0,"P03 identidade e foco");
         dock.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));Wait(90);
         Check(start.IsKeyboardFocused,"P03 foco inicial");
-        if(Environment.GetEnvironmentVariable("WJ_MOUSE")=="1")MousePanels(dock);
+        if(Environment.GetEnvironmentVariable("WJ_MOUSE")=="1"||Environment.GetEnvironmentVariable("WJ_VIRTUAL_MOUSE")=="1")MousePanels(dock);
         dock.Activate();start.Focus();Wait(100);
         foreach(var key in new[]{Key.Enter,Key.Space}){
             int clicks=0;RoutedEventHandler count=delegate{clicks++;};start.Click+=count;
@@ -198,7 +241,9 @@ internal static partial class Audit {
         Locate(origin);origin.Show();origin.Activate();((TextBox)origin.Content).Focus();Wait(100);
         App.ToggleMenu(Display);Wait(180);
         Route(Field<TextBox>(WindowOf<Launcher>(),"search"),Key.Escape);Wait(100);
-        Check(origin.IsActive&&((TextBox)origin.Content).IsKeyboardFocused,"P03 atalho preserva origem");
+        if(Environment.GetEnvironmentVariable("WJ_PRIVATE_DESKTOP")=="1")
+            Console.WriteLine("SKIP P03 atalho preserva origem: desktop privado não pode assumir foreground global");
+        else Check(origin.IsActive&&((TextBox)origin.Content).IsKeyboardFocused,"P03 atalho preserva origem");
         Click(start);Wait(200);origin.Activate();Wait(150);
         var inactive=WindowOf<Launcher>();if(inactive!=null)inactive.Dismiss();
         Wait(80);Check(origin.IsActive,"P03 não rouba foco");

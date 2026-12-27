@@ -23,7 +23,16 @@ namespace Winjoshzeld {
     [DllImport("user32")]static extern IntPtr GetForegroundWindow();
     [DllImport("user32")]static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
     static string receipt=Path.Combine(Prefs.Dir,"receipt");
-    static readonly Forms.Screen display=Forms.Screen.AllScreens.OrderBy(s=>(long)s.Bounds.Width*s.Bounds.Height).First();
+    static readonly Forms.Screen display=SelectDisplay();
+    static Forms.Screen SelectDisplay(){
+        string requested=Environment.GetEnvironmentVariable("WJ_SCREEN");
+        if(!String.IsNullOrWhiteSpace(requested)){
+            var exact=Forms.Screen.AllScreens.FirstOrDefault(s=>String.Equals(s.DeviceName,requested,StringComparison.OrdinalIgnoreCase));
+            if(exact==null)throw new InvalidOperationException("Monitor de teste ausente: "+requested);
+            return exact;
+        }
+        return Forms.Screen.AllScreens.OrderBy(s=>(long)s.Bounds.Width*s.Bounds.Height).First();
+    }
     static int right=display.WorkingArea.Right;
     static int top=display.WorkingArea.Top;
     static void Receiver(){
@@ -49,6 +58,15 @@ namespace Winjoshzeld {
     static System.Drawing.Point At(FrameworkElement element){
         var pt=element.PointToScreen(new Point(Math.Min(58,element.ActualWidth*.5),element.ActualHeight*.5));
         return new System.Drawing.Point((int)pt.X,(int)pt.Y);
+    }
+    static bool StableTarget(System.Drawing.Point point,IntPtr expected){
+        int consecutive=0;
+        for(int attempt=0;attempt<12;attempt++){
+            if(GetAncestor(WindowFromPoint(point),2)==expected){if(++consecutive>=3)return true;}
+            else consecutive=0;
+            Thread.Sleep(35);
+        }
+        return false;
     }
     static void Test(IntPtr target,string theme){
         Prefs.Theme=theme;UI.Apply();
@@ -84,18 +102,18 @@ namespace Winjoshzeld {
             var worker=new Thread(delegate(){
                 try{
                     SetCursorPos(start.X,start.Y);Thread.Sleep(120);
-                    if(Forms.Cursor.Position!=start||GetAncestor(WindowFromPoint(start),2)!=source)throw new Exception("source covered "+start+" "+source+" "+GetAncestor(WindowFromPoint(start),2));
-                    if(!via&&GetAncestor(WindowFromPoint(result),2)!=destination)throw new Exception("receiver covered");
+                    if(Forms.Cursor.Position!=start||!StableTarget(start,source))throw new Exception("source covered "+start+" "+source+" "+GetAncestor(WindowFromPoint(start),2));
+                    if(!via&&!StableTarget(result,destination))throw new Exception("receiver covered");
                     mouse_event(2,0,0,0,UIntPtr.Zero);
                     try{
                         Thread.Sleep(130);SetCursorPos(start.X+16,start.Y+1);Thread.Sleep(250);
                         if(via){
-                            if(GetAncestor(WindowFromPoint(icon),2)!=bar)throw new Exception("bar covered");
+                            if(!StableTarget(icon,bar))throw new Exception("bar covered");
                             SetCursorPos(icon.X,icon.Y);Thread.Sleep(950);
                             Check(!IsIconic(target)&&GetForegroundWindow()==target,"hover restores and activates");
                         }
                         SetCursorPos(result.X,result.Y);Thread.Sleep(340);
-                        if(GetAncestor(WindowFromPoint(Forms.Cursor.Position),2)!=destination)throw new Exception("receiver covered");
+                        if(!StableTarget(Forms.Cursor.Position,destination))throw new Exception("receiver covered");
                         int count=(int)w.Dispatcher.Invoke(new Func<int>(previews));
                         Check(count==initial+1,theme+" preview active");
                         if(cancel){

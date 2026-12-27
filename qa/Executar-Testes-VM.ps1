@@ -20,7 +20,7 @@ $foreign=@(Get-CimInstance Win32_Process -Filter "Name='Winjoshzeld.exe'" -Error
 if($foreign.Count){throw 'Feche o Winjoshzeld instalado antes da auditoria automatizada. O executor não encerra nem testa por cima da sessão pessoal.'}
 if((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne $expected){throw 'SHA-256 do instalador divergente.'}
 if((Get-FileHash -LiteralPath $portable -Algorithm SHA256).Hash -ne $expectedPortable){throw 'SHA-256 do portátil divergente.'}
-foreach($file in 'Build.ps1','qa\Run.ps1','qa\DragDrop.ps1','qa\Recovery.ps1','qa\Installer.ps1','qa\FirstRow.ps1','qa\Perf.ps1','qa\VerifyPackage.ps1'){
+foreach($file in 'Build.ps1','qa\Run.ps1','qa\Run-PrivateDesktop.ps1','qa\PrivateDesktop.cs','qa\DragDrop.ps1','qa\Recovery.ps1','qa\Installer.ps1','qa\FirstRow.ps1','qa\Perf.ps1','qa\VerifyPackage.ps1'){
     if(!(Test-Path -LiteralPath (Join-Path $source $file) -PathType Leaf)){throw "Código incompleto: $file"}
 }
 
@@ -75,13 +75,15 @@ function Invoke-AuditStep([string]$Id,[scriptblock]$Action){
 $old=(Get-Location).Path
 try{
     Set-Location -LiteralPath $source
-    $env:WJ_MOUSE='1'
-    Invoke-AuditStep '01-interface' {& '.\qa\Run.ps1'}
+    $qaScreen=([Windows.Forms.Screen]::AllScreens|Sort-Object {$_.Bounds.Width*$_.Bounds.Height}|Select-Object -First 1).DeviceName
+    Invoke-AuditStep '01-interface-privada' {
+        $private=& '.\qa\Run-PrivateDesktop.ps1' -Suite full -Screen $qaScreen -Log (Join-Path $out '01-interface-privada-interna.log')
+        $private|ConvertTo-Json -Depth 5
+        if($private.exitCode){throw "Interface privada falhou: $($private.exitCode)"}
+    }
     Invoke-AuditStep '02-arrastar' {& '.\qa\DragDrop.ps1'}
     Invoke-AuditStep '03-recuperacao' {& '.\qa\Recovery.ps1'}
     Invoke-AuditStep '04-instalador-isolado' {& '.\qa\Installer.ps1'}
-    Remove-Item Env:\WJ_MOUSE -ErrorAction SilentlyContinue
-
     Invoke-AuditStep '05-f5-primeira-linha' {& '.\qa\FirstRow.ps1' -Exe $setup -ExpectedHash $expected}
     Invoke-AuditStep '06-desempenho' {
         & '.\qa\Perf.ps1' -RunName (Join-Path $out 'desempenho') -Modes @(

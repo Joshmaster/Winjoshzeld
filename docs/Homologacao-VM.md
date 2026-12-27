@@ -163,20 +163,21 @@ Antes da auditoria automatizada, encerre voluntariamente qualquer Winjoshzeld in
 
 ```powershell
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
 $kit = 'C:\Kit'
 $source = (Get-Location).Path
 $results = Join-Path $kit ('resultados\Agente-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 New-Item -ItemType Directory -Path $results -Force | Out-Null
 
-$env:WJ_MOUSE = '1'
-try {
-    .\qa\Run.ps1 *>&1 | Tee-Object (Join-Path $results '01-interface.log')
-    .\qa\DragDrop.ps1 *>&1 | Tee-Object (Join-Path $results '02-arrastar.log')
-    .\qa\Recovery.ps1 *>&1 | Tee-Object (Join-Path $results '03-recuperacao.log')
-    .\qa\Installer.ps1 *>&1 | Tee-Object (Join-Path $results '04-instalador-isolado.log')
-} finally {
-    Remove-Item Env:\WJ_MOUSE -ErrorAction SilentlyContinue
-}
+$qaScreen = ([Windows.Forms.Screen]::AllScreens |
+    Sort-Object { $_.Bounds.Width * $_.Bounds.Height } | Select-Object -First 1).DeviceName
+$private = .\qa\Run-PrivateDesktop.ps1 -Suite full -Screen $qaScreen `
+    -Log (Join-Path $results '01-interface-privada-interna.log')
+$private | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $results '01-interface-privada.json') -Encoding UTF8
+if ($private.exitCode) { throw "Interface privada falhou: $($private.exitCode)" }
+.\qa\DragDrop.ps1 *>&1 | Tee-Object (Join-Path $results '02-arrastar.log')
+.\qa\Recovery.ps1 *>&1 | Tee-Object (Join-Path $results '03-recuperacao.log')
+.\qa\Installer.ps1 *>&1 | Tee-Object (Join-Path $results '04-instalador-isolado.log')
 
 $setup = Join-Path $kit 'Winjoshzeld-Setup.exe'
 $hash = 'AB15753A1EE2A3DEE337263DEFE86EF9EB6AEB136AE676CAB49E143F54B7CCD1'
@@ -214,13 +215,13 @@ Também existe `Executar-Testes-VM.ps1` ao lado deste roteiro. Ele executa a mes
 
 ### Cobertura esperada da suíte principal
 
-`qa\Run.ps1` deve terminar com `failures=0`. A quantidade de verificações é registrada no relatório e varia de forma controlada conforme os recursos reais da máquina: monitores disponíveis, unidades enumeradas e verbos nativos expostos pelo Windows. Em uma máquina com dois monitores e `WJ_MOUSE=1`, a referência desta versão é `checks=670 failures=0`; uma VM de monitor único executa menos verificações dependentes do ambiente, sem que isso seja uma falha. Sheikah e Zonai devem executar a mesma quantidade de verificações na mesma máquina.
+`qa\Run-PrivateDesktop.ps1` cria um desktop Windows isolado e usa um mouse virtual baseado em `AutomationPeer/IInvokeProvider`; ele não move o ponteiro nem injeta teclas na sessão ativa. A execução deve terminar com `failures=0`. A referência desta versão em dois monitores é `checks=638 failures=0`, com quatro `SKIP` declarados: recuperação de foreground global e menu de ícone real do Explorer, uma vez por tema. Esses casos exigem o desktop interativo e permanecem no roteiro manual/isolado. Monitores, unidades e verbos nativos podem alterar de forma controlada a contagem. Sheikah e Zonai devem executar a mesma quantidade de verificações na mesma máquina.
 
 | Grupo | Por tema | O que precisa passar |
 | --- | ---: | --- |
 | Filtros | 53 | Ordem natural, acentos, curingas, frases, AND/OR/NOT, campos AQS, tamanho, data, menus das quatro colunas, interseção/união, F5, Esc, pesquisa recursiva, cancelamento, limite e seleção sem filhos duplicados |
 | Foco e leitura | 39–40 | Edição de endereço, watcher, troca de controle, cancelamento, F5 em filtro/lista/endereço, âncora visual, rolagem durante leitura, concorrência, descarte de pasta antiga e troca entre monitores quando disponível |
-| Foco do Iniciar | 30 | Identidade de foco, cliques físicos de abrir/fechar no Iniciar, busca, rede/volume e calendário, Return, Espaço, Esc, atalho global e automação de acessibilidade |
+| Foco do Iniciar | 29 no desktop privado | Identidade de foco, mouse virtual para abrir/fechar Iniciar, busca, rede/volume e calendário, Return, Espaço, Esc e automação de acessibilidade; foreground global é testado separadamente |
 | Painel | 33 | Limites 30/60/75, animação ligada/desligada, brilho do clique, troca de tema, última opção acessível e persistência de todas as chaves de barra, shell e arquivos |
 | Iniciar | 22–24 | Enquadramento, categorias, busca, limpeza, fixar/desafixar, abrir aplicativo, energia com confirmação, configurações e Arquivos; ações dependentes do ambiente são registradas quando disponíveis |
 | Controles rápidos | 16 | Calendário, rede, tela, Bluetooth, saída, volume, mudo, sincronização externa e fechamento |

@@ -43,5 +43,6 @@ Edit-Sandbox 'src\DesktopMenu.cs' 'shell.Invoke(id);' 'Audit.Cmd("verb"+id);'
 Copy-Item -LiteralPath "$PSScriptRoot\Audit.cs","$PSScriptRoot\FocusAudit.cs","$PSScriptRoot\FilterAudit.cs" -Destination "$work\src"
 & "$work\Build.ps1"|Out-Null
 Write-Output $work
+if($env:WJ_COMPILE_ONLY -eq '1'){return}
 & "$work\bin\Winjoshzeld.exe"
 if($LASTEXITCODE){throw "Falhas na auditoria"}
