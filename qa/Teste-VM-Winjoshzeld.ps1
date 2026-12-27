@@ -5,8 +5,8 @@ param(
     [string]$Instalador=(Join-Path $PSScriptRoot 'Winjoshzeld-Setup.exe')
 )
 $ErrorActionPreference='Stop'
-$version='1.3.6.5'
-$expected='572F3EAD3CCE773673E1EDFA18E817BD4D7D01ED28D8B9E45B50093CA736EB2F'
+$version='1.3.6.7'
+$expected='C3C3DDF424911F48B54186028701211FDFADCBAF9FE4AD1117AA78BD10216547'
 $out=Join-Path $PSScriptRoot "resultados\VM-$version"
 if(!(Test-Path -LiteralPath $out)){New-Item -ItemType Directory -Path $out -Force | Out-Null}
 $stamp=Get-Date -Format 'yyyyMMdd-HHmmss-fff'

@@ -7,6 +7,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Shapes;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using System.Runtime.InteropServices;
@@ -430,11 +431,33 @@ namespace Winjoshzeld {
         var edge=new Border{CornerRadius=UI.Z?new CornerRadius(29):new CornerRadius(12,24,12,24),BorderBrush=UI.Gold,BorderThickness=new Thickness(1),Height=58,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(0,0,0,3),Background=UI.Paint(UI.Z?"#F1092923":"#F1081723"),Child=row};
         Content=edge;
         var left=UI.Art("aurora");left.Width=76;left.Height=56;row.Children.Add(left);
-        var eye=UI.Art("pulso");eye.Width=44;eye.Height=44;
-        var holder=new Grid{Width=45,Height=45};holder.Children.Add(eye);
+        var eye=UI.Art("pulso");eye.Width=40;eye.Height=40;
+        var holder=new Grid{Width=49,Height=49,Background=Brushes.Transparent};
+        var halo=new Ellipse{Width=47,Height=47,Opacity=.22,IsHitTestVisible=false};
+        halo.Fill=new RadialGradientBrush(UI.Accent.Color,Colors.Transparent){RadiusX=.58,RadiusY=.58};
+        holder.Children.Add(halo);
+        var outerRing=new Ellipse{Width=47,Height=47,Stroke=UI.Gold,StrokeThickness=1,Opacity=.72,IsHitTestVisible=false};
+        outerRing.StrokeDashArray=new DoubleCollection(new[]{7d,2d,1d,2d});holder.Children.Add(outerRing);
+        var innerRing=new Ellipse{Width=42,Height=42,Stroke=UI.Accent,StrokeThickness=1.15,Opacity=.48,IsHitTestVisible=false};
+        innerRing.StrokeDashArray=new DoubleCollection(new[]{2d,2d,5d,2d});holder.Children.Add(innerRing);
+        var sigils=new Grid{Width=49,Height=49,Opacity=.58,IsHitTestVisible=false};
+        foreach(double angle in new[]{0d,90d,180d,270d}){
+            var mark=new Border{Width=5,Height=5,Background=UI.Z?UI.Gold:UI.Accent,CornerRadius=new CornerRadius(1),
+                HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,RenderTransformOrigin=new Point(.5,.5),
+                RenderTransform=new RotateTransform(45),Margin=new Thickness(0,-1,0,0)};
+            var orbit=new Grid{RenderTransformOrigin=new Point(.5,.5),RenderTransform=new RotateTransform(angle)};orbit.Children.Add(mark);sigils.Children.Add(orbit);
+        }
+        holder.Children.Add(sigils);holder.Children.Add(eye);
         Button start=null;
         start=PanelItem(holder,"Iniciar   Ctrl + Alt + Espaço",typeof(Launcher),delegate{App.Menu(false,screen,start);},52);
-        start.Focusable=true;start.IsTabStop=true;start.BorderThickness=new Thickness(2);
+        // Keep a semantic border value for UI Automation while the custom
+        // template deliberately does not paint the generic rectangular border.
+        start.Focusable=true;start.IsTabStop=true;start.BorderThickness=new Thickness(1);start.FocusVisualStyle=null;
+        var presenter=new FrameworkElementFactory(typeof(ContentPresenter));
+        presenter.SetValue(ContentPresenter.ContentSourceProperty,"Content");
+        presenter.SetValue(FrameworkElement.HorizontalAlignmentProperty,HorizontalAlignment.Center);
+        presenter.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
+        start.Template=new ControlTemplate(typeof(Button)){VisualTree=presenter};
         System.Windows.Automation.AutomationProperties.SetAutomationId(start,"Dock.Start");
         start.PreviewKeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e){
             if(e.IsRepeat&&(e.Key==System.Windows.Input.Key.Enter||e.Key==System.Windows.Input.Key.Space))e.Handled=true;
@@ -495,7 +518,19 @@ namespace Winjoshzeld {
                 }
             };
             pulse(false);
-            start.MouseEnter+=delegate{pulse(true);};start.MouseLeave+=delegate{pulse(false);};
+            var ringTurn=new RotateTransform();innerRing.RenderTransformOrigin=new Point(.5,.5);innerRing.RenderTransform=ringTurn;
+            ringTurn.BeginAnimation(RotateTransform.AngleProperty,UI.Timed(new DoubleAnimation(0,360,TimeSpan.FromSeconds(14)){RepeatBehavior=RepeatBehavior.Forever}));
+            var ringScale=new ScaleTransform(1,1);outerRing.RenderTransformOrigin=new Point(.5,.5);outerRing.RenderTransform=ringScale;
+            Action<bool> highlight=delegate(bool active){
+                var ease=new SineEase{EasingMode=EasingMode.EaseInOut};var duration=TimeSpan.FromMilliseconds(active?210:320);
+                halo.BeginAnimation(OpacityProperty,UI.Timed(new DoubleAnimation(active?.62:.22,duration){EasingFunction=ease}));
+                innerRing.BeginAnimation(OpacityProperty,UI.Timed(new DoubleAnimation(active?.96:.48,duration){EasingFunction=ease}));
+                sigils.BeginAnimation(OpacityProperty,UI.Timed(new DoubleAnimation(active?1:.58,duration){EasingFunction=ease}));
+                var zoom=UI.Timed(new DoubleAnimation(active?1.075:1,duration){EasingFunction=ease});
+                ringScale.BeginAnimation(ScaleTransform.ScaleXProperty,zoom);ringScale.BeginAnimation(ScaleTransform.ScaleYProperty,zoom);
+            };
+            start.MouseEnter+=delegate{highlight(true);};start.MouseLeave+=delegate{if(!start.IsKeyboardFocusWithin)highlight(false);};
+            start.GotKeyboardFocus+=delegate{highlight(true);};start.LostKeyboardFocus+=delegate{if(!start.IsMouseOver)highlight(false);};
             start.PreviewMouseLeftButtonUp+=delegate{
                 var recoil=new DoubleAnimationUsingKeyFrames{Duration=TimeSpan.FromMilliseconds(290)};
                 recoil.KeyFrames.Add(new LinearDoubleKeyFrame(UI.Z?-18:-9,KeyTime.FromPercent(0)));

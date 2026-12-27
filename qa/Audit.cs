@@ -490,7 +490,41 @@ internal static partial class Audit {
             Check(last!=null,"simulação "+label);DesktopMenu.Open(Display.WorkingArea.Left+70,Display.WorkingArea.Top+80);Wait();w=WindowOf<DesktopMenu>();
         }
     }
+    w.Close();Wait();
+    // The item menu used to be skipped completely, which allowed Explorer's
+    // native menu to appear. Select a real desktop icon through UI Automation
+    // and verify that its shell verbs are rendered by the themed window.
+    AutomationElement desktop=null;
+    var lists=AutomationElement.RootElement.FindAll(TreeScope.Descendants,
+        new PropertyCondition(AutomationElement.ClassNameProperty,"SysListView32"));
+    foreach(AutomationElement candidate in lists){
+        int handle=(int)candidate.GetCurrentPropertyValue(AutomationElement.NativeWindowHandleProperty);
+        if(handle==0)continue;
+        var parent=NativeParent(new IntPtr(handle));
+        if(NativeClass(parent)=="SHELLDLL_DefView"){
+            var root=NativeClass(NativeParent(parent));
+            if(root=="WorkerW"||root=="Progman"){desktop=candidate;break;}
+        }
+    }
+    var icons=desktop==null?null:desktop.FindAll(TreeScope.Children,
+        new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.ListItem));
+    Check(icons!=null&&icons.Count>0,"icone real disponivel no desktop");
+    if(icons!=null&&icons.Count>0){
+        var select=icons[0].GetCurrentPattern(SelectionItemPattern.Pattern) as SelectionItemPattern;
+        select.Select();Wait(80);
+        DesktopMenu.Open(Display.WorkingArea.Left+90,Display.WorkingArea.Top+110,true);Wait(120);
+        w=WindowOf<DesktopMenu>();
+        var itemRows=All<Button>(w).Where(b=>b.IsEnabled).Select(b=>AutomationProperties.GetName(b)).ToArray();
+        Check(itemRows.Length>1,"menu tematico do item do desktop");
+        Check(itemRows.Any(x=>x.StartsWith("Abrir",StringComparison.CurrentCultureIgnoreCase)||x.StartsWith("Open",StringComparison.OrdinalIgnoreCase)),"verbo Abrir do item");
+        Check(itemRows.Any(x=>x.StartsWith("Propriedades",StringComparison.CurrentCultureIgnoreCase)||x.StartsWith("Properties",StringComparison.OrdinalIgnoreCase)),"verbo Propriedades do item");
+        w.Close();
+    }
  }
+ [DllImport("user32")]static extern IntPtr GetParent(IntPtr h);
+ [DllImport("user32",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,System.Text.StringBuilder text,int cap);
+ static IntPtr NativeParent(IntPtr h){return GetParent(h);}
+ static string NativeClass(IntPtr h){var text=new System.Text.StringBuilder(80);GetClassName(h,text,text.Capacity);return text.ToString();}
  [STAThread] public static int Main(){
     Directory.CreateDirectory(Root);App.Test=true;var app=new App{ShutdownMode=ShutdownMode.OnExplicitShutdown};
     SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(app.Dispatcher));

@@ -16,6 +16,7 @@
 /qa/*
 !/qa/*.cs
 !/qa/*.ps1
+!/qa/*.json
 !/docs/
 /docs/*
 !/docs/*.md

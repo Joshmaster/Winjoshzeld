@@ -1,4 +1,4 @@
-# Winjoshzeld 1.3.6.5 · Teste de instalação limpa
+# Winjoshzeld 1.3.6.7 · Teste de instalação limpa
 
 **Windows 11 x64 · Conta padrão · Zonai e Sheikah**
 
@@ -21,9 +21,9 @@ O objetivo é descobrir o que acontece no primeiro uso sem configurações de um
 
 **Arquivo** `Winjoshzeld-Setup.exe`
 
-**SHA-256** `572F3EAD3CCE773673E1EDFA18E817BD4D7D01ED28D8B9E45B50093CA736EB2F`
+**SHA-256** `C3C3DDF424911F48B54186028701211FDFADCBAF9FE4AD1117AA78BD10216547`
 
-**SHA-256 do portátil** `F59B63E0BF7B587B9E5EEE8015C6DDBBF34E7FF37C6FC5CCADA597613AA228C1`
+**SHA-256 do portátil** `C95F5EB2384ED8F88D6EF9024DFC343329B589F141DF43643D03ABA8D89CFCF3`
 
 ```powershell
 Get-FileHash -LiteralPath .\Winjoshzeld-Setup.exe -Algorithm SHA256
@@ -45,7 +45,7 @@ O segundo comando informa a pasta de teste. Guarde o JSON inicial. Para repetir 
 
 | ID | Ação | Resultado esperado | Resultado |
 | --- | --- | --- | --- |
-| I01 | Abrir o instalador sem outro processo do app | Janela híbrida, versão 1.3.6.5 x64 e sem pedido de administrador | |
+| I01 | Abrir o instalador sem outro processo do app | Janela híbrida, versão 1.3.6.7 x64 e sem pedido de administrador | |
 | I02 | Selecionar um tema, avançar e cancelar | Nenhuma associação, atalho ou aplicativo instalado | |
 | I03 | Reabrir. Escolher Zonai e desligar visual do Windows, pastas e inicialização | Resumo reflete as escolhas. O aceite não vem marcado. Confiança no certificado permanece desmarcada | |
 | I04 | Instalar e abrir | Sem dependências externas. Barra temática funcional. Atalho no Iniciar e entrada em Aplicativos instalados | |
@@ -83,6 +83,16 @@ Repita a tabela em **cada tema**. Use apenas a pasta gerada por Amostras. Volte 
 | F20 | Usar Abrir local do arquivo em um arquivo normal e em um atalho `.lnk` | A pasta correta abre na mesma janela, o destino real fica selecionado e filtros que o esconderiam são limpos | | |
 
 O filtro implementa o conjunto acima de consultas. A busca recursiva não entra em junções e sinaliza resultados parciais em locais inacessíveis ou ao atingir o limite de 50 mil itens. O agrupamento de linhas e o ajuste manual de larguras não fazem parte desta versão.
+
+### 3.1 Paridade do menu do Windows
+
+O arquivo `Casos-Paridade-Windows.json` é a matriz obrigatória completa. Ele diferencia fundo do desktop, arquivo, pasta, atalho, seleção múltipla e conteúdo interno do Winjoshzeld. **Se o menu nativo aparecer quando o caso espera o menu temático, marque Falhou**, mesmo que o verbo do Windows funcione.
+
+No mínimo, compare e execute estes verbos reais quando estiverem disponíveis na VM: Abrir, Abrir com, Enviar para o Meu Telefone, Compartilhar, Adicionar aos Favoritos/Acesso rápido, Compactar para, Copiar como caminho, Propriedades, Editar no Bloco de Notas, Copilot, WinRAR e Mostrar mais opções. Confira também Recortar, Copiar, Renomear, Compartilhar e Excluir. Extensões não instaladas devem ser marcadas **Não aplicável**, com o inventário anexado; não devem ser imitadas pelo app.
+
+No desktop, faça clique direito com o mouse e também Shift+F10/tecla Menu. O pressionar deve manter a seleção normal do Explorer, mas o soltar deve abrir a janela temática do item. Teste clique em espaço vazio, ícone já selecionado, ícone diferente e múltiplos ícones. O menu não pode abrir sobre o item errado, cair silenciosamente no menu nativo ou perder submenus de extensões.
+
+As referências oficiais usadas para formar a matriz são a documentação do [menu e das ações do Explorador](https://support.microsoft.com/en-au/windows/experience/fileexplorer/file-explorer-in-windows), dos [atalhos do Windows](https://support.microsoft.com/en-gb/accessibility/windows/keyboard-shortcuts-in-windows?nochrome=true), dos [formatos compactados](https://support.microsoft.com/en-gb/windows/experience/storage-filemanagement/zip-and-unzip-files?nochrome=true), do [Compartilhamento por proximidade](https://support.microsoft.com/en-us/windows/experience/connectivity-networking/share-things-with-nearby-devices-in-windows) e do [Vincular ao Celular](https://support.microsoft.com/en-gb/windows/apps/phonelink/seamlessly-transfer-content-between-your-devices).
 
 ## 4. Barra, temas e desempenho
 
@@ -134,7 +144,7 @@ O aviso do SmartScreen é um resultado do teste. Se não houver uma opção norm
 2. Executar `Teste-VM-Winjoshzeld.ps1 -Etapa Amostras` e guardar o caminho retornado.
 3. Fazer I01–I07, primeiro com Zonai e depois restaurando o snapshot para Sheikah quando indicado.
 4. Fazer F01–F20, B01–B09 e registrar CPU, memória, travamentos e flashes.
-5. Baixar o código do branch `preview/1.3.6.5` e executar a auditoria automatizada da seção 7.
+5. Baixar o código do branch `preview/1.3.6.7` e executar a auditoria automatizada da seção 7.
 6. Fazer R01–R06, incluindo interrupção por nome, reinício real da VM e desinstalação.
 7. Executar as coletas `Instalado`, `Atualizado` e `Removido` nos momentos indicados.
 8. Copiar os resultados para fora da VM e só então restaurar o snapshot.
@@ -145,7 +155,7 @@ O agente não pode declarar aprovação se alguma etapa estiver sem resultado. U
 
 Baixe e extraia o código do branch abaixo em uma pasta da VM. Não é necessário instalar Git:
 
-`https://github.com/Joshmaster/Winjoshzeld/archive/refs/heads/preview/1.3.6.5.zip`
+`https://github.com/Joshmaster/Winjoshzeld/archive/refs/heads/preview/1.3.6.7.zip`
 
 Abra o Windows PowerShell x64 na raiz extraída. Substitua `C:\Kit` pela pasta que contém este roteiro e o instalador.
 
@@ -167,7 +177,7 @@ try {
 }
 
 $setup = Join-Path $kit 'Winjoshzeld-Setup.exe'
-$hash = '572F3EAD3CCE773673E1EDFA18E817BD4D7D01ED28D8B9E45B50093CA736EB2F'
+$hash = 'C3C3DDF424911F48B54186028701211FDFADCBAF9FE4AD1117AA78BD10216547'
 .\qa\FirstRow.ps1 -Exe $setup -ExpectedHash $hash *>&1 |
     Tee-Object (Join-Path $results '05-f5-primeira-linha.log')
 
@@ -197,25 +207,25 @@ try {
 Também existe `Executar-Testes-VM.ps1` ao lado deste roteiro. Ele executa a mesma sequência automatizada, interrompe na primeira falha e cria `Resumo.json`. Os ensaios manuais de instalação real, reinício, SmartScreen, integração com o shell e desinstalação continuam obrigatórios.
 
 ```powershell
-.\Executar-Testes-VM.ps1 -CodigoFonte 'C:\Teste\Winjoshzeld-preview-1.3.6.5'
+.\Executar-Testes-VM.ps1 -CodigoFonte 'C:\Teste\Winjoshzeld-preview-1.3.6.7'
 ```
 
 ### Cobertura esperada da suíte principal
 
-`qa\Run.ps1` deve terminar com `failures=0`. A quantidade de verificações é registrada no relatório e varia de forma controlada conforme os recursos reais da máquina: monitores disponíveis, unidades enumeradas e verbos nativos expostos pelo Windows. Em uma máquina com dois monitores, a referência desta versão é `checks=660 failures=0`; uma VM de monitor único executa menos verificações dependentes do ambiente, sem que isso seja uma falha. Sheikah e Zonai devem executar a mesma quantidade de verificações na mesma máquina.
+`qa\Run.ps1` deve terminar com `failures=0`. A quantidade de verificações é registrada no relatório e varia de forma controlada conforme os recursos reais da máquina: monitores disponíveis, unidades enumeradas e verbos nativos expostos pelo Windows. Em uma máquina com dois monitores e `WJ_MOUSE=1`, a referência desta versão é `checks=670 failures=0`; uma VM de monitor único executa menos verificações dependentes do ambiente, sem que isso seja uma falha. Sheikah e Zonai devem executar a mesma quantidade de verificações na mesma máquina.
 
 | Grupo | Por tema | O que precisa passar |
 | --- | ---: | --- |
 | Filtros | 53 | Ordem natural, acentos, curingas, frases, AND/OR/NOT, campos AQS, tamanho, data, menus das quatro colunas, interseção/união, F5, Esc, pesquisa recursiva, cancelamento, limite e seleção sem filhos duplicados |
 | Foco e leitura | 39–40 | Edição de endereço, watcher, troca de controle, cancelamento, F5 em filtro/lista/endereço, âncora visual, rolagem durante leitura, concorrência, descarte de pasta antiga e troca entre monitores quando disponível |
-| Foco do Iniciar | 22 | Identidade de foco, clique físico abre/fecha Iniciar, busca, rede/volume e calendário, Return, Espaço, Esc, atalho global e automação de acessibilidade |
+| Foco do Iniciar | 30 | Identidade de foco, cliques físicos de abrir/fechar no Iniciar, busca, rede/volume e calendário, Return, Espaço, Esc, atalho global e automação de acessibilidade |
 | Painel | 33 | Limites 30/60/75, animação ligada/desligada, brilho do clique, troca de tema, última opção acessível e persistência de todas as chaves de barra, shell e arquivos |
 | Iniciar | 22–24 | Enquadramento, categorias, busca, limpeza, fixar/desafixar, abrir aplicativo, energia com confirmação, configurações e Arquivos; ações dependentes do ambiente são registradas quando disponíveis |
 | Controles rápidos | 16 | Calendário, rede, tela, Bluetooth, saída, volume, mudo, sincronização externa e fechamento |
 | Arquivos | 63–66 | Comandos, ocultos, endereço, painel, cabeçalhos, criar, renomear, copiar, recortar, colar, ZIP assíncrono, abrir o destino real de atalhos, excluir, propriedades, histórico, mesma janela, janela explícita, reutilização externa, unidades disponíveis, locais e proteção de visualizações virtuais |
 | Exclusão | 7 | Delete, Shift+Delete, confirmação, Lixeira, atalhos inválidos, nenhuma seleção e proteção durante edição/filtro |
 | Atualização | 22 | Watcher, F5, foco, seleção, rolagem, arquivo novo fora de Ctrl+A, filtros preservados, Ctrl+F, Ctrl+L, navegação concorrente, Ctrl+H e janela mínima |
-| Área de trabalho | 11–13 | Enquadramento, Exibir, Classificar, Atualizar, próxima imagem quando disponível, Novo, Configurações, Personalizar, Terminal e menu clássico quando exposto pelo Windows |
+| Área de trabalho | 15–17 | Enquadramento, Exibir, Classificar, Atualizar, próxima imagem quando disponível, Novo, Configurações, Personalizar, Terminal, seleção de um ícone real, janela temática do item e verbos Abrir/Propriedades |
 | Barra | 34 | Runa somente em apps, olho preservado, enquadramento, excedentes, menus, fixar/desafixar, atalhos fechados, reabertura, múltiplas janelas e ausência de resíduos |
 
 As demais suítes devem apresentar:

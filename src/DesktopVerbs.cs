@@ -45,9 +45,9 @@ namespace Winjoshzeld {
     [DllImport("user32")] static extern uint TrackPopupMenuEx(IntPtr menu,uint flags,int x,int y,IntPtr hwnd,IntPtr opt);
     View view;Commands commands;IntPtr menu,owner;
     public sealed class Verb{
-        public string label;public uint id;public bool enabled,marked;public IntPtr child;public int index;
+        public string label;public uint id;public bool enabled,marked,separator;public IntPtr child;public int index;
     }
-    public DesktopVerbs(){
+    public DesktopVerbs(bool selection=false){
         object shell=null,windows=null,desktop=null;Browser browser=null;
         try{
             shell=Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
@@ -59,7 +59,11 @@ namespace Winjoshzeld {
             browser.QueryActiveShellView(out view);
             view.GetWindow(out owner);
             Guid cm=typeof(Commands).GUID;
-            view.GetItemObject(0,ref cm,out commands);
+            // SVGIO_BACKGROUND (0) supplies the desktop background verbs, while
+            // SVGIO_SELECTION (1) supplies the real verbs of the selected icons.
+            // Keeping the shell as the command owner preserves third-party verbs
+            // such as WinRAR instead of trying to imitate them in our UI.
+            view.GetItemObject(selection?1u:0u,ref cm,out commands);
             menu=CreatePopupMenu();
             if(menu==IntPtr.Zero)throw new InvalidOperationException("Menu indisponível");
             Marshal.ThrowExceptionForHR(commands.QueryContextMenu(menu,0,1,0x6fff,0));
@@ -78,8 +82,9 @@ namespace Winjoshzeld {
             var name=new StringBuilder(512);GetMenuString(h,(uint)i,name,512,0x400);
             uint flags=GetMenuState(h,(uint)i,0x400);
             var label=name.ToString().Replace("&","").Trim();
-            if(label.Length==0)continue;
-            list.Add(new Verb{label=label,id=GetMenuItemID(h,i),child=GetSubMenu(h,i),enabled=(flags&3)==0,marked=(flags&8)!=0,index=i});
+            bool separator=(flags&0x800)!=0;
+            if(label.Length==0&&!separator)continue;
+            list.Add(new Verb{label=label,id=GetMenuItemID(h,i),child=GetSubMenu(h,i),enabled=(flags&3)==0,marked=(flags&8)!=0,separator=separator,index=i});
         }
         return list;
     }

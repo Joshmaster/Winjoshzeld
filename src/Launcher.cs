@@ -236,8 +236,12 @@ namespace Winjoshzeld
 
         internal Action ReturnFocus;
         internal void Dismiss(){
-            if(ReturnFocus!=null)ReturnFocus();
+            // Close first. Restoring focus while this topmost window is still
+            // active lets WPF reclaim it during the close transition.
+            bool explicitDismiss=IsActive;
+            var restore=explicitDismiss?ReturnFocus:null;ReturnFocus=null;
             Close();
+            if(restore!=null)restore();
         }
         public Launcher(bool focusSearch)
         {

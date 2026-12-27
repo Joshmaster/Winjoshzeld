@@ -15,7 +15,7 @@ using Microsoft.Win32;
 [assembly:AssemblyTitle("Winjoshzeld")]
 [assembly:AssemblyProduct("Winjoshzeld")]
 [assembly:AssemblyCompany("Josh")]
-[assembly:AssemblyVersion("1.3.6.5")]
+[assembly:AssemblyVersion("1.3.6.7")]
 namespace Winjoshzeld {
  internal static class Prefs {
     public static readonly string Dir=Environment.GetCommandLineArgs().Skip(1).FirstOrDefault()=="--test"&&!String.Equals(Assembly.GetExecutingAssembly().Location,Machine.Target,StringComparison.OrdinalIgnoreCase)
@@ -222,7 +222,6 @@ namespace Winjoshzeld {
         var launcher=new Launcher(search);
         // Restore only on explicit dismissal, never on launch or external deactivation.
         launcher.ReturnFocus=delegate{
-            if(!launcher.IsActive||GetForegroundWindow()!=new WindowInteropHelper(launcher).Handle)return;
             if(origin!=null){
                 var dock=Window.GetWindow(origin);
                 if(dock!=null&&dock.IsVisible&&origin.IsVisible&&dock.Activate()&&dock.IsActive)origin.Focus();

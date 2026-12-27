@@ -25,22 +25,26 @@ namespace Winjoshzeld {
     [DllImport("user32")]static extern IntPtr GetParent(IntPtr h);
     [DllImport("user32")]static extern int GetClassName(IntPtr h,StringBuilder b,int n);
     [DllImport("user32")]static extern bool PostMessage(IntPtr h,uint m,IntPtr w,IntPtr l);
-    [DllImport("oleacc")]static extern int AccessibleObjectFromPoint(Pt p,[MarshalAs(UnmanagedType.Interface)]out Accessibility.IAccessible a,[MarshalAs(UnmanagedType.Struct)]out object child);
+    [DllImport("user32")]static extern bool ScreenToClient(IntPtr h,ref Pt p);
+    [DllImport("user32",CharSet=CharSet.Auto)]static extern IntPtr SendMessage(IntPtr h,uint m,IntPtr w,ref HitTest l);
+    [StructLayout(LayoutKind.Sequential)]struct HitTest{public Pt point;public uint flags;public int item,subItem,group;}
     static string Class(IntPtr h){var b=new StringBuilder(80);GetClassName(h,b,80);return b.ToString();}
-    static bool Blank(Pt point){
+    // 0 = outside the desktop, 1 = desktop background, 2 = desktop icon.
+    // LVM_HITTEST avoids accessibility-provider differences between Windows builds.
+    static int Target(Pt point){
         var h=WindowFromPoint(point);
-        if(Class(h)!="SysListView32"||Class(GetParent(h))!="SHELLDLL_DefView")return false;
-        var root=Class(GetParent(GetParent(h)));if(root!="WorkerW"&&root!="Progman")return false;
-        Accessibility.IAccessible a;object child;
-        if(AccessibleObjectFromPoint(point,out a,out child)!=0||a==null)return false;
-        try{return child is int && (int)child==0 && Convert.ToInt32(a.get_accRole(child))==33;}
-        finally{Marshal.ReleaseComObject(a);}
+        if(Class(h)!="SysListView32"||Class(GetParent(h))!="SHELLDLL_DefView")return 0;
+        var root=Class(GetParent(GetParent(h)));if(root!="WorkerW"&&root!="Progman")return 0;
+        var client=point;if(!ScreenToClient(h,ref client))return 0;
+        var hit=new HitTest{point=client,item=-1,subItem=-1,group=-1};
+        SendMessage(h,0x1012,IntPtr.Zero,ref hit); // LVM_HITTEST
+        return hit.item>=0?2:1;
     }
     static readonly MouseProc callback=OnMouse;
     static Thread thread;
     static Dispatcher ui,worker;
     static IntPtr hook;
-    static bool pending;
+    static int pending;
     static IntPtr OnMouse(int code,IntPtr msg,IntPtr data){
         // A background app may be denied foreground activation. In that case
         // Deactivated never fires, so dismiss on the next outside click too.
@@ -54,21 +58,23 @@ namespace Winjoshzeld {
             try{
                 var pt=(Pt)Marshal.PtrToStructure(data,typeof(Pt));
                 if(msg.ToInt32()==0x204){
-                    pending=GetAsyncKeyState(16)>=0 && Blank(pt);
-                    if(pending)return new IntPtr(1);
-                }else if(pending){
-                    pending=false;
-                    if(!ui.HasShutdownStarted && Blank(pt)){
+                    pending=GetAsyncKeyState(16)>=0?Target(pt):0;
+                    // Suppress the background press. For an icon, let Explorer
+                    // process only the press so its normal selection is retained.
+                    if(pending==1)return new IntPtr(1);
+                }else if(pending!=0){
+                    int expected=pending,current=Target(pt);pending=0;
+                    if(!ui.HasShutdownStarted && current==expected){
                         var h=WindowFromPoint(pt);
                         ui.BeginInvoke(new Action(delegate{
                             if(!App.BarRunning||App.Exiting)return;
-                            try{DesktopMenu.Open(pt.x,pt.y);}
+                            try{DesktopMenu.Open(pt.x,pt.y,expected==2);}
                             catch{PostMessage(h,0x7B,h,new IntPtr((pt.x&65535)|(pt.y<<16)));}
                         }));
                     }
                     return new IntPtr(1);
                 }
-            }catch{pending=false;}
+            }catch{pending=0;}
         }
         return CallNextHookEx(IntPtr.Zero,code,msg,data);
     }
@@ -81,7 +87,7 @@ namespace Winjoshzeld {
         ui=Dispatcher.CurrentDispatcher;
         using(var ready=new ManualResetEventSlim()){
             thread=new Thread(delegate(){
-                worker=Dispatcher.CurrentDispatcher;pending=false;
+                worker=Dispatcher.CurrentDispatcher;pending=0;
                 hook=SetWindowsHookEx(14,callback,GetModuleHandle(null),0);
                 ready.Set();
                 if(hook==IntPtr.Zero)return;
@@ -102,19 +108,20 @@ namespace Winjoshzeld {
     DesktopVerbs shell;
     readonly StackPanel rows=new StackPanel();
     readonly int x,y;
+    readonly bool selection;
     bool busy;
     readonly string[] order={"exibir","classificar","atualizar","próxima","desfazer","refazer","colar","novo","configurações de exibição","personalizar","abrir no terminal","view","sort by","refresh","next desktop","undo","redo","paste","new","display settings","personalize","open in terminal"};
     readonly string[] glyphs={"\uECA5","\uE8CB","\uE72C","\uE91B","\uE7A7","\uE7A6","\uE77F","\uE710","\uE7F4","\uE790","\uE756"};
-    public static void Open(int x,int y){
+    public static void Open(int x,int y,bool selection=false){
         if(opened!=null)opened.Close();
-        var window=new DesktopMenu(x,y);
+        var window=new DesktopMenu(x,y,selection);
         UI.InitialColor(window);
         opened=window;
         try{window.Show();window.Activate();window.Focus();Showing=true;}
         catch{window.Close();throw;}
     }
-    DesktopMenu(int x,int y){
-        this.x=x;this.y=y;
+    DesktopMenu(int x,int y,bool selection){
+        this.x=x;this.y=y;this.selection=selection;
         Title="Winjoshzeld • Área de trabalho";WindowStyle=WindowStyle.None;ShowInTaskbar=false;Topmost=true;
         AllowsTransparency=true;ResizeMode=ResizeMode.NoResize;Background=Brushes.Transparent;
         WindowStartupLocation=WindowStartupLocation.Manual;UseLayoutRounding=true;
@@ -127,7 +134,7 @@ namespace Winjoshzeld {
         DockPanel.SetDock(band,Dock.Top);flow.Children.Add(band);
         flow.Children.Add(new ScrollViewer{Content=rows,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
         layout.Children.Add(flow);
-        shell=new DesktopVerbs();
+        shell=new DesktopVerbs(selection);
         try{Build(null);}catch{shell.Dispose();throw;}
         Closed+=delegate{if(opened==this){opened=null;Showing=false;} if(!busy)DisposeShell();};
         Deactivated+=delegate{Dispatcher.BeginInvoke(new Action(delegate{if(IsVisible&&!IsActive&&!busy)Close();}));};
@@ -163,7 +170,7 @@ namespace Winjoshzeld {
     void Build(DesktopVerbs.Verb parent){
         var items=shell.Items(parent);
         rows.Children.Clear();
-        if(parent==null){
+        if(parent==null&&!selection){
             int prev=-1;
             foreach(string start in order){
                 var v=items.FirstOrDefault(a=>a.label.StartsWith(start,StringComparison.CurrentCultureIgnoreCase));
@@ -175,8 +182,12 @@ namespace Winjoshzeld {
             }
             Sep();Row("Mostrar mais opções","\uE712",false,delegate{Run(0);},true);
         }else{
-            Row(parent.label,"\uE72B",false,delegate{Build(null);},true);Sep();
-            foreach(var v in items)Add(v,v.marked?"\uE73E":"");
+            if(parent!=null){Row(parent.label,"\uE72B",false,delegate{Build(null);},true);Sep();}
+            bool separated=true;
+            foreach(var v in items){
+                if(v.separator){if(!separated){Sep();separated=true;}continue;}
+                Add(v,v.marked?"\uE73E":Glyph(v.label));separated=false;
+            }
         }
         var area=Screen.FromPoint(new System.Drawing.Point(x,y)).WorkingArea;double scale=TaskDock.Scale;
         Width=Math.Min(340,area.Width/scale-14);
@@ -192,6 +203,21 @@ namespace Winjoshzeld {
             if(!more){Run(v.id);return;}
             try{Build(v);}catch{Run(0);}
         },v.enabled);
+    }
+    static string Glyph(string label){
+        string value=(label??"").ToLowerInvariant();
+        if(value.StartsWith("abrir")||value.StartsWith("open"))return "\uE8E5";
+        if(value.StartsWith("recortar")||value.StartsWith("cut"))return "\uE8C6";
+        if(value.StartsWith("copiar")||value.StartsWith("copy"))return "\uE8C8";
+        if(value.StartsWith("colar")||value.StartsWith("paste"))return "\uE77F";
+        if(value.StartsWith("renomear")||value.StartsWith("rename"))return "\uE8AC";
+        if(value.StartsWith("excluir")||value.StartsWith("delete"))return "\uE74D";
+        if(value.StartsWith("compartilhar")||value.StartsWith("share"))return "\uE72D";
+        if(value.Contains("compact")||value.Contains("zip")||value.Contains("rar"))return "\uF012";
+        if(value.StartsWith("propriedades")||value.StartsWith("properties"))return "\uE946";
+        if(value.Contains("favorit")||value.Contains("quick access"))return "\uE734";
+        if(value.Contains("terminal"))return "\uE756";
+        return "\uE7C3";
     }
  }
 }
