@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
-using System.Windows.Interop;
 using System.Runtime.InteropServices;
 using ShellData=System.Runtime.InteropServices.ComTypes.IDataObject;
 
@@ -16,8 +15,8 @@ namespace Winjoshzeld {
     static extern void SHParseDisplayName(string name,IntPtr context,out IntPtr pidl,uint attrs,IntPtr result);
     [DllImport("shell32.dll",PreserveSig=false)]
     static extern void SHCreateShellItemArrayFromIDLists(uint count,IntPtr[] ids,out Items items);
-    [DllImport("shell32.dll")]
-    static extern int SHDoDragDrop(IntPtr window,ShellData data,IntPtr source,uint allowed,out uint result);
+    [DllImport("ole32.dll")]
+    static extern int DoDragDrop(ShellData data,IDragSource source,uint allowed,out uint result);
 
     static ShellData CreateData(string[] paths){
         var ids=new IntPtr[paths.Length];
@@ -34,21 +33,21 @@ namespace Winjoshzeld {
             foreach(var id in ids)if(id!=IntPtr.Zero)Marshal.FreeCoTaskMem(id);
         }
     }
-    internal static void Start(Window owner,string[] paths){
+    internal static void Start(string[] paths,string pressed){
         if(paths.Length==0)return;
         ShellData data;
         try{data=CreateData(paths);}
         catch(COMException){
             // Some virtual file systems expose paths but no Shell data object.
-            DragDrop.DoDragDrop(owner,new DataObject(DataFormats.FileDrop,paths),
-                DragDropEffects.Copy|DragDropEffects.Move|DragDropEffects.Link);
-            return;
+            data=new DataObject(DataFormats.FileDrop,paths);
         }
         try{
-            uint effect;
-            int hr=SHDoDragDrop(new WindowInteropHelper(owner).Handle,data,IntPtr.Zero,7,out effect);
-            if(hr<0)Marshal.ThrowExceptionForHR(hr);
-        }finally{Marshal.ReleaseComObject(data);}
+            using(var preview=new DragPreview(pressed,paths.Length)){
+                uint effect;
+                int hr=DoDragDrop(data,preview,7,out effect);
+                if(hr<0)Marshal.ThrowExceptionForHR(hr);
+            }
+        }finally{if(Marshal.IsComObject(data))Marshal.ReleaseComObject(data);}
     }
 
     // A direct icon drop is an explicit "Open with", restricted to registered handlers.

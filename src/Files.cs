@@ -510,7 +510,7 @@ namespace Winjoshzeld
             var paths=Selected();
             busy=true;changedWhileBusy=false;
             try{
-                FileDrag.Start(this,paths);
+                FileDrag.Start(paths,entry.Path);
             }catch(Exception error){App.Report(error.Message);}
             finally{
                 busy=false;

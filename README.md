@@ -29,7 +29,7 @@ No **Zonai**, um olho verde pulsa entre círculos de runas douradas. No **Sheika
 - **Segundo plano** · Feche Arquivos e Configurações para manter apenas a barra ativa. Em **Barra e atalhos**, ative **Recuperar a barra se o processo for interrompido** para reabri-la automaticamente na sessão atual. Use **Encerrar o app** para sair.
 - **Iniciar** · Encontre um aplicativo pela busca, navegue por categoria ou fixe seus favoritos.
 - **Arquivos** · Em **Este Computador**, acesse as unidades ou clique em **Propriedades do sistema** para consultar as especificações do PC. Use **Alt + Enter** em um arquivo, pasta ou unidade para ver suas propriedades.
-- **Arrastar e soltar** · Arraste um ou mais arquivos para outra janela. Se ela estiver minimizada, segure o ponteiro sobre o ícone da barra até a janela aparecer e solte os arquivos dentro dela. Para abrir um arquivo em um app compatível com **Abrir com**, solte diretamente no ícone. Para anexar, solte na área de anexos do app.
+- **Arrastar e soltar** · O ícone e o nome acompanham o ponteiro. Ao arrastar vários itens, o número indica o total selecionado. Segure sobre o ícone da barra até a janela aparecer e solte os arquivos dentro dela. Para abrir em um app compatível com **Abrir com**, solte diretamente no ícone. Use **Esc** para cancelar.
 - **Controles rápidos** · Ajuste o volume e acesse as opções de rede direto da barra.
 
 ### Primeiros passos

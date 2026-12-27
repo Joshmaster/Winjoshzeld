@@ -66,10 +66,13 @@ namespace Winjoshzeld {
         var start=At(row);var icon=At(button);
         var source=new WindowInteropHelper(w).Handle;
         var bar=new WindowInteropHelper(dock).Handle;
+        Func<int> previews=()=>PresentationSource.CurrentSources.OfType<HwndSource>().Count(s=>s.RootVisual is Border&&!((Border)s.RootVisual).IsHitTestVisible);
+        int initial=previews();
         bool open=BarPins.Items.Count>0;
         if(open)icon=At(Field<Dictionary<IntPtr,Button>>(dock,"buttons")[new IntPtr(-100000)]);
-        for(int i=0;i<(open?1:2);i++){
+        for(int i=0;i<(open?1:3);i++){
             bool via=i==1;
+            bool cancel=i==2;
             if(via){list.SelectAll();ShowWindowAsync(target,6);Wait(300);Check(IsIconic(target),"minimized");}
             w.Activate();Wait(200);
             var result=open?icon:new System.Drawing.Point(right-260,230);
@@ -89,8 +92,14 @@ namespace Winjoshzeld {
                             SetCursorPos(icon.X,icon.Y);Thread.Sleep(950);
                             Check(!IsIconic(target)&&GetForegroundWindow()==target,"hover restores and activates");
                         }
-                        SetCursorPos(result.X,result.Y);Thread.Sleep(290);
+                        SetCursorPos(result.X,result.Y);Thread.Sleep(340);
                         if(GetAncestor(WindowFromPoint(Forms.Cursor.Position),2)!=destination)throw new Exception("receiver covered");
+                        int count=(int)w.Dispatcher.Invoke(new Func<int>(previews));
+                        Check(count==initial+1,theme+" preview active");
+                        if(cancel){
+                            keybd_event(27,0,0,UIntPtr.Zero);keybd_event(27,0,2,UIntPtr.Zero);
+                            Thread.Sleep(140);
+                        }
                     }catch{
                         keybd_event(27,0,0,UIntPtr.Zero);keybd_event(27,0,2,UIntPtr.Zero);
                         Thread.Sleep(100);throw;
@@ -99,7 +108,9 @@ namespace Winjoshzeld {
             });
             worker.Start();while(worker.IsAlive)Wait(60);Wait(300);
             if(failure!=null)throw failure;
-            if(open){
+            Check(previews()==initial,theme+" preview released");
+            if(cancel)Check(!File.Exists(receipt),theme+" Esc");
+            else if(open){
                 for(int j=0;j<40&&!Process.GetProcessesByName("notepad").Any(p=>p.MainWindowTitle.Contains("a b"));j++)Wait(100);
                 Check(Process.GetProcessesByName("notepad").Any(p=>p.MainWindowTitle.Contains("a b")),theme+" icon");
             }else Check(File.Exists(receipt)&&File.ReadAllLines(receipt).OrderBy(n=>n).SequenceEqual(names.Take(i+1).OrderBy(n=>n)),theme+(via?" taskbar multi":" direct"));
