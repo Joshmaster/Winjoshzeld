@@ -78,6 +78,7 @@ Repita a tabela em **cada tema**. Use apenas a pasta gerada por Amostras. Volte 
 | F15 | Arrastar um arquivo ao Bloco de Notas e depois a uma janela minimizada pela barra | Rastro do arquivo, ativação do destino e cancelamento por Esc | | |
 | F16 | Usar Delete em uma cópia descartável e restaurar da Lixeira | Só a cópia selecionada é afetada. Para Shift + Delete, confira a confirmação e cancele | | |
 | F17 | Testar Este Computador, unidades e Propriedades | Unidades da própria VM. Propriedades abre informações do sistema | | |
+| F18 | Copiar, mover e excluir uma pasta descartável com milhares de itens enquanto navega, filtra e move a janela do Winjoshzeld | A operação continua no Windows e a interface permanece responsiva. Botões conflitantes ficam desativados até terminar; não há tela branca, perda de seleção indevida ou fechamento | | |
 
 O filtro implementa o conjunto acima de consultas. A busca recursiva não entra em junções e sinaliza resultados parciais em locais inacessíveis ou ao atingir o limite de 50 mil itens. O agrupamento de linhas e o ajuste manual de larguras não fazem parte desta versão.
 
@@ -106,6 +107,7 @@ Uma VM pode limitar a taxa de apresentação. Anote Hz e aceleração 3D. Na ren
 | R03 | Conferir o início automático ligado e desligado em logins separados | Respeita a última escolha. Não deixa processos duplicados | |
 | R04 | Encerrar pelo app e remover por Aplicativos instalados | Barra nativa, Win + E e pastas originais voltam. Entrada do aplicativo e atalho somem. Perfil salvo pode permanecer | |
 | R05 | Reiniciar a VM e verificar Explorer, menu Iniciar e atalhos | Sem dependência do programa removido | |
+| R06 | Reinstalar, ativar recuperação, confirmar `Winjoshzeld.exe` e `Winjoshzeld-Recovery.exe` e executar `Stop-Process -Name Winjoshzeld -Force` | O auxiliar tem nome independente, não é encerrado pelo comando e reabre uma única instância do app. A barra temática volta sem duplicação | |
 
 Execute `.\Teste-VM-Winjoshzeld.ps1 -Etapa Atualizado` após R02 e `.\Teste-VM-Winjoshzeld.ps1 -Etapa Removido` após R05. Confira as diferenças registradas. Salve os JSONs e o roteiro preenchido fora da VM antes de restaurar o snapshot.
 
@@ -129,9 +131,9 @@ O aviso do SmartScreen é um resultado do teste. Se não houver uma opção norm
 1. Criar snapshot limpo e executar `Teste-VM-Winjoshzeld.ps1 -Etapa Antes`.
 2. Executar `Teste-VM-Winjoshzeld.ps1 -Etapa Amostras` e guardar o caminho retornado.
 3. Fazer I01–I07, primeiro com Zonai e depois restaurando o snapshot para Sheikah quando indicado.
-4. Fazer F01–F17, B01–B09 e registrar CPU, memória, travamentos e flashes.
+4. Fazer F01–F18, B01–B09 e registrar CPU, memória, travamentos e flashes.
 5. Baixar o código do branch `preview/1.3.6.4` e executar a auditoria automatizada da seção 7.
-6. Fazer R01–R05, incluindo reinício real da VM e desinstalação.
+6. Fazer R01–R06, incluindo interrupção por nome, reinício real da VM e desinstalação.
 7. Executar as coletas `Instalado`, `Atualizado` e `Removido` nos momentos indicados.
 8. Copiar os resultados para fora da VM e só então restaurar o snapshot.
 
