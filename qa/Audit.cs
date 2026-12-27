@@ -247,8 +247,23 @@ internal static class Audit {
     Check(protectedView(),"início sem alterações");
  }
  public static ContextMenu Overflow;
+ static void CheckRune(Button b,bool expected){
+    string label=AutomationProperties.GetName(b);
+    var visual=(FrameworkElement)b.Content;
+    var runes=All<Art>(visual).Where(a=>Field<string>(a,"name")=="aura").ToArray();
+    b.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0){RoutedEvent=UIElement.MouseEnterEvent});
+    Check(expected?runes.Length==1&&runes[0].Visibility==Visibility.Visible:runes.Length==0,
+        (expected?"runa no aplicativo ":"sem runa em ")+label);
+    b.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0){RoutedEvent=UIElement.MouseLeaveEvent});
+    if(expected)Check(runes[0].Visibility==Visibility.Collapsed,"runa recolhida "+label);
+ }
  static void DockTest(){
     var dock=(TaskDock)Activator.CreateInstance(typeof(TaskDock),BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{System.Windows.Forms.Screen.PrimaryScreen},null);
+    var row=(StackPanel)((Border)dock.Content).Child;
+    var controls=row.Children.OfType<Button>().ToArray();
+    Check(controls.Length==8,"controles da barra");
+    foreach(var b in controls)CheckRune(b,AutomationProperties.GetName(b).StartsWith("Arquivos"));
+    Check(All<Art>((FrameworkElement)controls[0].Content).Any(a=>Field<string>(a,"name")=="pulso"),"olho do Iniciar preservado");
     var windows=new Dictionary<IntPtr,string>();
     for(int i=0;i<100;i++)windows[new IntPtr(-5000-i)]="Teste "+i;
     Call(dock,"Refresh",windows);
@@ -278,11 +293,13 @@ internal static class Audit {
     var buttons=Field<Dictionary<IntPtr,Button>>(dock,"buttons");
     Check(buttons.Count==1,"atalho visível após fechar");
     var closed=buttons.Single();
+    CheckRune(closed.Value,true);
     last=null;Click(closed.Value);Check(last=="pin:test!1","reabrir aplicativo fixado");
     Check(dock.AppMenu(closed.Key).Actions.Count==2,"atalho fechado sem ação de fechar");
     windows[h1]="Segunda janela";Call(dock,"Refresh",windows);identities[h1]=app;
     Call(dock,"Refresh",windows);
     Check(buttons.Count==1&&buttons.ContainsKey(h1),"sem ícone duplicado ao reabrir");
+    CheckRune(buttons[h1],true);
     var other=new IntPtr(-9002);windows[other]="Terceira janela";Call(dock,"Refresh",windows);identities[other]=app;
     Call(dock,"Refresh",windows);
     Check(buttons.Count==2,"duas janelas e nenhum ícone extra");

@@ -351,7 +351,7 @@ namespace Winjoshzeld {
                 ImageSource icon=null;
                 try{icon=closed?idle[h].Image():WindowIcon(h);}catch{}
                 FrameworkElement view=icon==null?(FrameworkElement)UI.Glyph("\uE737",20):new Image{Source=icon,Height=24,Width=24};
-                item=Item(view,title,delegate{ActivateItem(h);},42,true);
+                item=AppItem(view,title,delegate{ActivateItem(h);},42,true);
                 BindFileTarget(item,h);
                 item.MouseRightButtonUp+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
                     e.Handled=true;ShowMenu(AppMenu(h),(Button)sender,closed?IntPtr.Zero:h);
@@ -380,14 +380,20 @@ namespace Winjoshzeld {
     double baseWidth;
     readonly List<Button> panelButtons=new List<Button>();
     Button PanelItem(FrameworkElement visual,string label,Type kind,Action open,double width){
-        var b=Item(visual,label,delegate{App.TogglePanel(screen,kind,open);},width,false);
+        var b=Item(visual,label,delegate{App.TogglePanel(screen,kind,open);},width);
         b.Focusable=false;panelButtons.Add(b);return b;
     }
-    Button Item(FrameworkElement visual,string label,Action click,double width,bool dot){
+    Button Item(FrameworkElement visual,string label,Action click,double width){
         var b=UI.Button("",click,false);b.Width=width;b.Height=54;b.Padding=new Thickness(0);b.Background=Brushes.Transparent;
         b.ToolTip=label;b.BorderThickness=new Thickness(0);
         System.Windows.Automation.AutomationProperties.SetName(b,label);
+        visual.HorizontalAlignment=HorizontalAlignment.Center;visual.VerticalAlignment=VerticalAlignment.Center;
+        b.Content=visual;return b;
+    }
+    // Only app shortcuts and window icons get the rune and lift animation.
+    Button AppItem(FrameworkElement visual,string label,Action click,double width,bool dot){
         var g=new Grid{Width=width,Height=52,Background=Brushes.Transparent};
+        var b=Item(g,label,click,width);
         var aura=UI.Art("aura");aura.Width=42;aura.Height=42;aura.Visibility=Visibility.Collapsed;g.Children.Add(aura);
         var mover=new TranslateTransform();var zoom=new ScaleTransform();
         var group=new TransformGroup();group.Children.Add(zoom);group.Children.Add(mover);
@@ -405,7 +411,7 @@ namespace Winjoshzeld {
         };
         b.MouseEnter+=delegate{animate(true,false);};b.MouseLeave+=delegate{animate(false,false);};
         b.PreviewMouseLeftButtonDown+=delegate{animate(true,true);};b.PreviewMouseLeftButtonUp+=delegate{animate(b.IsMouseOver,false);};
-        b.Content=g;return b;
+        return b;
     }
     TaskDock(Screen m){
         // Alt+F4 on a focused bar must not leave a closed Window in Update().
@@ -475,7 +481,7 @@ namespace Winjoshzeld {
         }
         var find=UI.Glyph("\uE721",20);find.Foreground=UI.Accent;
         row.Children.Add(PanelItem(find,"Pesquisar",typeof(Launcher),delegate{App.Menu(true);},40));
-        row.Children.Add(Item(new Image{Source=UI.Emblem(),Width=28,Height=28},"Arquivos   Ctrl + Alt + E",delegate{App.OpenFolder(null);},44,false));
+        row.Children.Add(AppItem(new Image{Source=UI.Emblem(),Width=28,Height=28},"Arquivos   Ctrl + Alt + E",delegate{App.OpenFolder(null);},44,false));
         row.Children.Add(tasks);
         overflow=Item(UI.Glyph("\uE712",17),"Outras janelas",delegate{
             var list=UI.Menu();list.PlacementTarget=overflow;list.Placement=System.Windows.Controls.Primitives.PlacementMode.Top;
@@ -490,19 +496,19 @@ namespace Winjoshzeld {
                 list.Items.Add(item);
             }
             list.IsOpen=true;
-        },38,false);
+        },38);
         row.Children.Add(overflow);
         var arrow=UI.Glyph("\uE70E",14);arrow.Foreground=UI.Accent;
         Button trayButton=null;
 
-        trayButton=Item(arrow,"Ícones ocultos",delegate{TrayPanel.Open(trayButton,screen);},32,false);
+        trayButton=Item(arrow,"Ícones ocultos",delegate{TrayPanel.Open(trayButton,screen);},32);
         trayButton.Focusable=false;panelButtons.Add(trayButton);
         row.Children.Add(trayButton);
         var audio=UI.Glyph("\uE701  \uE767",17);audio.Foreground=UI.Accent;
         row.Children.Add(PanelItem(audio,"Rede e volume",typeof(Quick),delegate{App.Popup(new Quick());},65));
         clock.TextAlignment=TextAlignment.Center;clock.Foreground=UI.Fg;
         row.Children.Add(PanelItem(clock,"Calendário",typeof(CalendarPanel),delegate{App.Popup(new CalendarPanel());},84));
-        row.Children.Add(Item(UI.Glyph("\uE713",18),"Configurações",App.Settings,38,false));
+        row.Children.Add(Item(UI.Glyph("\uE713",18),"Configurações",App.Settings,38));
         var right=UI.Art("ocaso");right.Width=76;right.Height=56;row.Children.Add(right);
         baseWidth=2+76*2+52+40+44+32+65+84+38;
         MouseRightButtonUp+=delegate(object sender,System.Windows.Input.MouseButtonEventArgs e){
