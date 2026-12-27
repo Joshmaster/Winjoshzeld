@@ -16,12 +16,14 @@ O objetivo é descobrir o que acontece no primeiro uso sem configurações de um
 
 1. Crie um snapshot da VM limpa. Use uma conta local padrão e uma pasta dentro do disco virtual. Desconecte pastas pessoais compartilhadas, sincronização de arquivos e unidades do computador anfitrião durante os testes de alteração.
 2. Deixe o Windows sem Winjoshzeld, Windhawk ou RustyFiles instalados. Confira se o Iniciar, a barra, uma pasta, Win + E e a Lixeira abrem normalmente.
-3. Copie para a mesma pasta o instalador, este roteiro e o script opcional `Teste-VM-Winjoshzeld.ps1`. Para testar o comportamento do download, faça o download diretamente na VM pela prévia do GitHub com a conta autorizada. Registre se usou cópia local ou download.
+3. Copie para a mesma pasta o instalador, `Winjoshzeld-portatil.zip`, este roteiro, `Teste-VM-Winjoshzeld.ps1` e `Executar-Testes-VM.ps1`. Para testar o comportamento do download, faça o download diretamente na VM pela prévia do GitHub com a conta autorizada. Registre se usou cópia local ou download.
 4. Confira o SHA-256. Se divergir, pare e registre a origem. A assinatura local é autoassinada por Josh. O Windows pode mostrar um aviso ou bloquear a abertura. Registre a tela e não instale certificados, desative o SmartScreen ou reduza as proteções. Se houver bloqueio, marque as etapas dependentes como bloqueadas.
 
 **Arquivo** `Winjoshzeld-Setup.exe`
 
 **SHA-256** `64DF46265F022F84C90B3E0A619E97F66F0813EDB839D413EEBDCE34005E4785`
+
+**SHA-256 do portátil** `2AD2C18AF3B4F0867C85B9D23EB1157588F8207C747C979A9AC7036933F7CB04`
 
 ```powershell
 Get-FileHash -LiteralPath .\Winjoshzeld-Setup.exe -Algorithm SHA256
@@ -176,8 +178,11 @@ $process = Start-Process .\bin\Winjoshzeld-Test.exe -WindowStyle Hidden -PassThr
 if ($process.ExitCode) { throw "SetupAudit falhou: $($process.ExitCode)" }
 Copy-Item .\bin\setup-test.log (Join-Path $results '07-setup-audit.log')
 
+$verify = Join-Path $results 'pacote-verificacao'
+Expand-Archive -LiteralPath (Join-Path $kit 'Winjoshzeld-portatil.zip') -DestinationPath $verify
+Copy-Item -LiteralPath $setup -Destination $verify
 try {
-    .\qa\VerifyPackage.ps1 -Bin (Split-Path $setup) -Output (Join-Path $results '08-trust.json')
+    .\qa\VerifyPackage.ps1 -Bin $verify -Output (Join-Path $results '08-trust.json')
     throw 'O certificado autoassinado foi aceito como confiança pública inesperadamente.'
 } catch {
     if ($_ -notmatch 'Public distribution blocked') { throw }

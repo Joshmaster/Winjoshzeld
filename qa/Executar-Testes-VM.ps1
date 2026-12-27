@@ -1,14 +1,18 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$CodigoFonte,
-    [string]$Instalador=(Join-Path $PSScriptRoot 'Winjoshzeld-Setup.exe')
+    [string]$Instalador=(Join-Path $PSScriptRoot 'Winjoshzeld-Setup.exe'),
+    [string]$Portatil=(Join-Path $PSScriptRoot 'Winjoshzeld-portatil.zip')
 )
 
 $ErrorActionPreference='Stop'
 $expected='64DF46265F022F84C90B3E0A619E97F66F0813EDB839D413EEBDCE34005E4785'
+$expectedPortable='2AD2C18AF3B4F0867C85B9D23EB1157588F8207C747C979A9AC7036933F7CB04'
 $source=(Resolve-Path -LiteralPath $CodigoFonte).Path
 $setup=(Resolve-Path -LiteralPath $Instalador).Path
+$portable=(Resolve-Path -LiteralPath $Portatil).Path
 if((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne $expected){throw 'SHA-256 do instalador divergente.'}
+if((Get-FileHash -LiteralPath $portable -Algorithm SHA256).Hash -ne $expectedPortable){throw 'SHA-256 do portátil divergente.'}
 foreach($file in 'Build.ps1','qa\Run.ps1','qa\DragDrop.ps1','qa\Recovery.ps1','qa\Installer.ps1','qa\FirstRow.ps1','qa\Perf.ps1','qa\VerifyPackage.ps1'){
     if(!(Test-Path -LiteralPath (Join-Path $source $file) -PathType Leaf)){throw "Código incompleto: $file"}
 }
@@ -56,8 +60,11 @@ try{
         Get-Content '.\bin\setup-test.log'
     }
     Invoke-AuditStep '08-assinatura' {
+        $verify=Join-Path $out 'pacote-verificacao'
+        Expand-Archive -LiteralPath $portable -DestinationPath $verify
+        Copy-Item -LiteralPath $setup -Destination $verify
         $blocked=$false
-        try{& '.\qa\VerifyPackage.ps1' -Bin (Split-Path $setup) -Output (Join-Path $out 'trust.json')}
+        try{& '.\qa\VerifyPackage.ps1' -Bin $verify -Output (Join-Path $out 'trust.json')}
         catch{if($_.Exception.Message -match 'Public distribution blocked'){$blocked=$true;Write-Output $_}else{throw}}
         if(!$blocked){throw 'A assinatura autoassinada não foi bloqueada como distribuição pública.'}
     }
