@@ -108,3 +108,144 @@ Uma VM pode limitar a taxa de apresentação. Anote Hz e aceleração 3D. Na ren
 Execute `.\Teste-VM-Winjoshzeld.ps1 -Etapa Atualizado` após R02 e `.\Teste-VM-Winjoshzeld.ps1 -Etapa Removido` após R05. Confira as diferenças registradas. Salve os JSONs e o roteiro preenchido fora da VM antes de restaurar o snapshot.
 
 **Registro de falha** — ID, tema, build, escala, ação, esperado, observado, quantas vezes ocorreu e captura sem dados pessoais. Não envie chaves, tokens ou o perfil inteiro.
+
+## 6. Instruções obrigatórias para o agente
+
+O agente deve trabalhar **somente dentro da VM descartável**. Ele não deve executar o instalador no computador anfitrião, instalar o certificado, desativar SmartScreen/Defender, usar credenciais pessoais, conectar discos pessoais ou publicar uma nova versão. Antes de começar, deve confirmar por escrito:
+
+- snapshot limpo criado;
+- Windows 11 x64 e conta padrão;
+- resolução, escala, frequência e aceleração 3D;
+- ausência de Winjoshzeld, Windhawk e RustyFiles;
+- barra, Iniciar, Win + E, Explorer, Lixeira e Win + Shift + S funcionando no estado inicial;
+- SHA-256 do instalador igual ao valor deste roteiro.
+
+O aviso do SmartScreen é um resultado do teste. Se não houver uma opção normal para continuar, o agente deve registrar **Bloqueado** e não contornar a proteção. O certificado autoassinado não deve ser colocado em Autoridades Raiz Confiáveis.
+
+### Sequência que não pode ser alterada
+
+1. Criar snapshot limpo e executar `Teste-VM-Winjoshzeld.ps1 -Etapa Antes`.
+2. Executar `Teste-VM-Winjoshzeld.ps1 -Etapa Amostras` e guardar o caminho retornado.
+3. Fazer I01–I07, primeiro com Zonai e depois restaurando o snapshot para Sheikah quando indicado.
+4. Fazer F01–F17, B01–B09 e registrar CPU, memória, travamentos e flashes.
+5. Baixar o código do branch `preview/1.3.6.3` e executar a auditoria automatizada da seção 7.
+6. Fazer R01–R05, incluindo reinício real da VM e desinstalação.
+7. Executar as coletas `Instalado`, `Atualizado` e `Removido` nos momentos indicados.
+8. Copiar os resultados para fora da VM e só então restaurar o snapshot.
+
+O agente não pode declarar aprovação se alguma etapa estiver sem resultado. Use **Não aplicável** apenas com uma justificativa objetiva, por exemplo ausência de segundo monitor virtual.
+
+## 7. Auditoria automatizada completa
+
+Baixe e extraia o código do branch abaixo em uma pasta da VM. Não é necessário instalar Git:
+
+`https://github.com/Joshmaster/Winjoshzeld/archive/refs/heads/preview/1.3.6.3.zip`
+
+Abra o Windows PowerShell x64 na raiz extraída. Substitua `C:\Kit` pela pasta que contém este roteiro e o instalador.
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$kit = 'C:\Kit'
+$source = (Get-Location).Path
+$results = Join-Path $kit ('resultados\Agente-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+New-Item -ItemType Directory -Path $results -Force | Out-Null
+
+$env:WJ_MOUSE = '1'
+try {
+    .\qa\Run.ps1 *>&1 | Tee-Object (Join-Path $results '01-interface.log')
+    .\qa\DragDrop.ps1 *>&1 | Tee-Object (Join-Path $results '02-arrastar.log')
+    .\qa\Recovery.ps1 *>&1 | Tee-Object (Join-Path $results '03-recuperacao.log')
+    .\qa\Installer.ps1 *>&1 | Tee-Object (Join-Path $results '04-instalador-isolado.log')
+} finally {
+    Remove-Item Env:\WJ_MOUSE -ErrorAction SilentlyContinue
+}
+
+$setup = Join-Path $kit 'Winjoshzeld-Setup.exe'
+$hash = '64DF46265F022F84C90B3E0A619E97F66F0813EDB839D413EEBDCE34005E4785'
+.\qa\FirstRow.ps1 -Exe $setup -ExpectedHash $hash *>&1 |
+    Tee-Object (Join-Path $results '05-f5-primeira-linha.log')
+
+.\qa\Perf.ps1 -RunName (Join-Path $results '06-desempenho') -Modes @(
+    'Sheikah 30 6500','Zonai 30 6500',
+    'Sheikah 60 6500','Zonai 60 6500',
+    'Sheikah 75 6500','Zonai 75 6500'
+)
+
+.\Build.ps1 -Sandbox
+$process = Start-Process .\bin\Winjoshzeld-Test.exe -WindowStyle Hidden -PassThru -Wait
+if ($process.ExitCode) { throw "SetupAudit falhou: $($process.ExitCode)" }
+Copy-Item .\bin\setup-test.log (Join-Path $results '07-setup-audit.log')
+
+try {
+    .\qa\VerifyPackage.ps1 -Bin (Split-Path $setup) -Output (Join-Path $results '08-trust.json')
+    throw 'O certificado autoassinado foi aceito como confiança pública inesperadamente.'
+} catch {
+    if ($_ -notmatch 'Public distribution blocked') { throw }
+    $_ | Out-String | Set-Content (Join-Path $results '08-bloqueio-esperado.txt') -Encoding UTF8
+}
+```
+
+Também existe `Executar-Testes-VM.ps1` ao lado deste roteiro. Ele executa a mesma sequência automatizada, interrompe na primeira falha e cria `Resumo.json`. Os ensaios manuais de instalação real, reinício, SmartScreen, integração com o shell e desinstalação continuam obrigatórios.
+
+### Cobertura exata esperada da suíte principal
+
+`qa\Run.ps1` deve terminar com `checks=652 failures=0`. São 326 verificações em Sheikah e as mesmas 326 em Zonai:
+
+| Grupo | Por tema | O que precisa passar |
+| --- | ---: | --- |
+| Filtros | 53 | Ordem natural, acentos, curingas, frases, AND/OR/NOT, campos AQS, tamanho, data, menus das quatro colunas, interseção/união, F5, Esc, pesquisa recursiva, cancelamento, limite e seleção sem filhos duplicados |
+| Foco e leitura | 40 | Edição de endereço, watcher, troca de controle, cancelamento, F5 em filtro/lista/endereço, âncora visual, rolagem durante leitura, concorrência, descarte de pasta antiga e troca entre monitores |
+| Foco do Iniciar | 22 | Identidade de foco, clique físico abre/fecha Iniciar, busca, rede/volume e calendário, Return, Espaço, Esc, atalho global e automação de acessibilidade |
+| Painel | 33 | Limites 30/60/75, animação ligada/desligada, brilho do clique, troca de tema, última opção acessível e persistência de todas as chaves de barra, shell e arquivos |
+| Iniciar | 24 | Enquadramento, categorias, busca, limpeza, fixar/desafixar, abrir aplicativo, energia com confirmação, configurações e Arquivos |
+| Controles rápidos | 16 | Calendário, rede, tela, Bluetooth, saída, volume, mudo, sincronização externa e fechamento |
+| Arquivos | 62 | Comandos, ocultos, endereço, painel, cabeçalhos, criar, renomear, copiar, recortar, colar, excluir, propriedades, histórico, mesma janela, janela explícita, reutilização externa, unidades, locais e proteção de visualizações virtuais |
+| Exclusão | 7 | Delete, Shift+Delete, confirmação, Lixeira, atalhos inválidos, nenhuma seleção e proteção durante edição/filtro |
+| Atualização | 22 | Watcher, F5, foco, seleção, rolagem, arquivo novo fora de Ctrl+A, filtros preservados, Ctrl+F, Ctrl+L, navegação concorrente, Ctrl+H e janela mínima |
+| Área de trabalho | 13 | Enquadramento, Exibir, Classificar, Atualizar, próxima imagem, Novo, Configurações, Personalizar, Terminal e menu clássico |
+| Barra | 34 | Runa somente em apps, olho preservado, enquadramento, excedentes, menus, fixar/desafixar, atalhos fechados, reabertura, múltiplas janelas e ausência de resíduos |
+
+As demais suítes devem apresentar:
+
+| Suíte | Resultado obrigatório |
+| --- | --- |
+| `DragDrop.ps1` | 28 OK, 0 FAIL — Zonai e Sheikah, rastro, múltiplos itens, janela minimizada, barra e Esc |
+| `Recovery.ps1` | 5 OK, 0 FAIL — retomada dos dois temas, saída limpa e limite de recuperação |
+| `Installer.ps1` | 15 OK, 0 FAIL — consentimento, instalar Sheikah, atualizar para Zonai, arte incorporada e desinstalar |
+| `FirstRow.ps1` | 4 OK, 0 FAIL — âncora da primeira linha e F5 em ambos os temas |
+| `Perf.ps1` | seis execuções — Sheikah/Zonai em 30, 60 e 75; `draws` próximo ao limite, sem saída de erro |
+| `Build.ps1 -Sandbox` | `setup-test.log` com 15 OK e nenhuma falha |
+| `VerifyPackage.ps1` | bloqueio de distribuição pública esperado: `Pinned=True`, `PublicTrust=False` |
+
+## 8. Testes reais que a suíte isolada não substitui
+
+O agente deve executar e documentar estes cenários na instalação real da VM:
+
+- primeiro início, segundo início e início após novo login;
+- encerrar pelo painel, matar pelo Gerenciador de Tarefas e observar recuperação sem duplicar processos;
+- barra nativa oculta durante o uso e restaurada ao encerrar/desinstalar;
+- clique, clique duplo, botão direito, teclado, toque se disponível e arrastar para apps externos;
+- fixar, desafixar, fechar, reabrir e trabalhar com duas janelas do mesmo aplicativo;
+- abrir pastas pelo desktop, Iniciar, Win + E, atalhos `.lnk`, unidade, diálogo de outro programa e “Mostrar na pasta”;
+- navegação na mesma janela sem aba adicional e sem flash branco;
+- renomear, criar, copiar, mover, colar, Lixeira, restaurar, Delete e cancelar Shift + Delete;
+- filtro por cabeçalho e texto, combinações, consulta inválida, pasta vazia, 300 itens, subpastas e cancelamento;
+- unidades locais, removível/virtual se disponível, unidade desconectada e Propriedades do sistema;
+- Iniciar, busca, controles rápidos, calendário, rede, volume, bandeja e Win + Shift + S;
+- alternar Zonai/Sheikah, animação ligada/desligada, 30/60/75, escala e resolução;
+- suspensão ou bloqueio da sessão quando a VM permitir, retorno e foco;
+- reinstalar por cima, atualizar, desinstalar e reiniciar sem deixar associação quebrada.
+
+## 9. Entrega obrigatória do agente
+
+Na pasta `resultados`, o agente deve deixar:
+
+- todos os `.log` e JSON gerados, sem editar resultados;
+- `Relatorio-Agente-VM.md` com uma linha para cada ID I, F, B e R;
+- `Resumo.json` com versão do Windows, VM, resolução, escala, Hz, tema, estado de cada etapa, contagens e caminhos das evidências;
+- capturas ou vídeo apenas das falhas e transições visuais, sem informações pessoais;
+- lista de processos e consumo em repouso, com Iniciar aberto e durante pesquisa recursiva;
+- diferenças entre `Antes.json`, `Instalado`, `Atualizado` e `Removido`;
+- conclusão explícita: **Aprovado**, **Reprovado** ou **Bloqueado**.
+
+Só marque **Aprovado** quando não houver falha funcional, regressão crítica, associação quebrada, processo duplicado, barra nativa perdida, flash branco recorrente ou diferença inesperada após a remoção.
