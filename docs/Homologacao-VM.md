@@ -21,9 +21,9 @@ O objetivo é descobrir o que acontece no primeiro uso sem configurações de um
 
 **Arquivo** `Winjoshzeld-Setup.exe`
 
-**SHA-256** `AB15753A1EE2A3DEE337263DEFE86EF9EB6AEB136AE676CAB49E143F54B7CCD1`
+**SHA-256** `F4860455CA216A8C8A65C63B04BE65C66A178743CCEE588736278E5C9FB09CFD`
 
-**SHA-256 do portátil** `FCCCE728316A92F68E0719BBC200B23FA6754E18BD4E14B971266FB6E88B5C9D`
+**SHA-256 do portátil** `22947FC0C16F03725F30EDAD4366961A2A23EE35AC2F16623065253DA4C16C04`
 
 ```powershell
 Get-FileHash -LiteralPath .\Winjoshzeld-Setup.exe -Algorithm SHA256
@@ -180,7 +180,7 @@ if ($private.exitCode) { throw "Interface privada falhou: $($private.exitCode)" 
 .\qa\Installer.ps1 *>&1 | Tee-Object (Join-Path $results '04-instalador-isolado.log')
 
 $setup = Join-Path $kit 'Winjoshzeld-Setup.exe'
-$hash = 'AB15753A1EE2A3DEE337263DEFE86EF9EB6AEB136AE676CAB49E143F54B7CCD1'
+$hash = 'F4860455CA216A8C8A65C63B04BE65C66A178743CCEE588736278E5C9FB09CFD'
 .\qa\FirstRow.ps1 -Exe $setup -ExpectedHash $hash *>&1 |
     Tee-Object (Join-Path $results '05-f5-primeira-linha.log')
 

@@ -8,8 +8,8 @@ param(
 
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName System.Windows.Forms
-$expected='AB15753A1EE2A3DEE337263DEFE86EF9EB6AEB136AE676CAB49E143F54B7CCD1'
-$expectedPortable='FCCCE728316A92F68E0719BBC200B23FA6754E18BD4E14B971266FB6E88B5C9D'
+$expected='F4860455CA216A8C8A65C63B04BE65C66A178743CCEE588736278E5C9FB09CFD'
+$expectedPortable='22947FC0C16F03725F30EDAD4366961A2A23EE35AC2F16623065253DA4C16C04'
 $source=(Resolve-Path -LiteralPath $CodigoFonte).Path
 $setup=(Resolve-Path -LiteralPath $Instalador).Path
 $portable=(Resolve-Path -LiteralPath $Portatil).Path
